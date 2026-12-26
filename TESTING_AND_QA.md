@@ -36,3 +36,15 @@ Printed A4, handwritten notebooks (unseen), curved/open-book pages, certificates
 - `D:\printdrop` integration tested on confirmed branch (incl. Electron 22 `file://` asset loading + `'wasm-unsafe-eval'` CSP + consent gate).
 - Zero critical/high security findings (`npm audit --omit=dev` clean; strict CSP verified).
 - Node 22 LTS CI + physical Android/iOS/Electron 22 verification complete.
+
+## DocPrep Studio Verification (2026-12-26)
+- `npm test`: **9/9 files, 91/91 tests PASS** (includes 16 new `tests/unit/studio.test.ts` tests covering print layout, PDF utilities, ID copy, photo collage, PDF optimizer, signed PDF protection, and genuine RSA-2048/SHA-256 CMS signature verification + tampering detection).
+- `node scripts/verify-studio-browser.mjs` (strict `PRODUCTION_CSP` against `demo/dist`): **PASS**
+  - `cspViolations`: `[]`
+  - `consoleErrors`: `[]`
+  - `pageErrors`: `[]`
+  - `externalRequests`: `[]`
+  - `opencvLoadedBeforeClick`: `false`
+  - `responsiveOverflow`: `0` px at `320`, `360`, `390`, `1280` px
+  - All 6 tools tested end-to-end with sample synthetic outputs saved under gitignored `.tmp/studio-samples/` and screenshots visually inspected under `.tmp/studio-screenshots/`.
+- Full M1–M5 + ID + real-world benchmark regression suite (`verify:browser`, `verify:m2`, `verify:m3`, `verify:m4`, `verify:m4.1`, `verify:m5`, `verify:id`, `benchmark:real`): **ALL PASSED**.

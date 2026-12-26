@@ -29,3 +29,11 @@
 | Phase 4 — Cross-device physical testing (Electron 22, Android Chrome, iOS Safari 16.4+, Node 22 LTS CI) | NOT STARTED | Requires physical devices / Win 7–11 test VMs / Node 22 CI |
 | Phase 6 — Animated UI redesign (stage-matched scan animations) | NOT STARTED | Deferred until owner manually approves scanning quality |
 | Phase 7 / M7 — Package release & private GitHub push | NOT STARTED | On hold until engine + held-out validation + integration pass |
+
+## Standalone DocPrep Studio Build (2026-12-26)
+| Phase | Status | Evidence |
+|---|---|---|
+| Headless `@printhub/smart-tools/studio` modules (`src/studio/`) | COMPLETE | `npm run typecheck`, `npm run build`, `npm test` (`91/91`) |
+| 6-tool `DocPrep Studio` web UI (`demo/src/`), light/dark, animations, responsive | COMPLETE | `scripts/verify-studio-browser.mjs` (all 6 tools, `0` CSP violations, `0` overflow `320`–`1280` px) |
+| Handover documentation (`STANDALONE_SETUP.md`, `INTEGRATION_GUIDE.md`, `PUBLIC_API.md`, `FEATURE_STATUS.md`) | COMPLETE | All 4 created and aligned to actual exports |
+| Isolated Vercel config (`vercel.json`) | PARTIAL | Config ready; `vercel` CLI not installed locally |

@@ -55,3 +55,18 @@ flowchart LR
      1. `shop-app/index.html:7` currently has `script-src 'self';` — **must add `'wasm-unsafe-eval'`** (without `'unsafe-eval'`).
      2. Production loads via **`file://`** (`mainWindow.loadFile(...)`) with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` (`shop-app/src/main/index.ts:62-80`). Worker loading of `opencv.js` from `file://` must be verified on Electron 22 — or exposed via a narrow allowlisted preload IPC returning the self-hosted script bytes/Blob URL without relaxing sandbox/isolation.
 3. **Branch authority prerequisite:** Owner must confirm whether integration targets `D:\printdrop` (`release/v1.0`, `7f5bff7`) or `D:\printdrop-review` (`9fa34a5`, where the paper scanner was removed in `20d72a1`).
+
+## Standalone Studio Extension (`@printhub/smart-tools/studio` & `demo/`)
+| Path | Responsibility |
+|---|---|
+| `src/studio/types.ts` | Shared types for PDF Optimizer, Signature Validator, ID Copy, Collage, PDF Utilities, and Print Layout |
+| `src/studio/print-layout.ts` | Paper sizes (`A4`/`A3`/`Letter`/`Legal`/`Custom`), `fitRectCentered`, `getCollageGrid`, `computeCoverCrop`, `drawCutGuides`, `parsePageRangeList` |
+| `src/studio/pdf-optimizer.ts` | Local PDF analysis, in-place `/DCTDecode` JPEG recompression, object stream compaction, signed PDF derivative protection |
+| `src/studio/pdf-signatures.ts` | Read-only `ByteRange` + ASN.1 DER/CMS + Web Crypto `RSASSA-PKCS1-v1_5` signature verification (5 honest statuses) |
+| `src/studio/id-copy.ts` | Multi-copy front/back ID sheet PDF builder with borders and cut guides |
+| `src/studio/photo-collage.ts` | Multi-page photo sheet builder (`2, 4, 6, 8, 9, 12`), `fit`/`crop` modes |
+| `src/studio/pdf-utilities.ts` | `inspectPdfPages`, `mergePdfBytes`, `rebuildPdfFromPlan`, `extractPdfRange`, `splitPdfByRanges`, `imagesToPdf` |
+| `demo/src/App.tsx` | 6-tool `DocPrep Studio` dashboard, hash routing, breadcrumb nav, light/dark toggle |
+| `demo/src/components/*` | `StageProgress`, `PdfPreviewPane` (lazy `pdfjs-dist` + self-hosted `/smart-tools/pdf.worker.mjs`), `ComparisonWipe` |
+| `demo/src/tools/*` | `SmartScannerTool`, `PdfOptimizerTool`, `SignatureValidatorTool`, `IdCopyTool`, `PhotoCollageTool`, `PdfUtilitiesTool` |
+| `vercel.json` | Strict production CSP, SPA rewrite, `.wasm`/`.mjs` MIME & caching headers |

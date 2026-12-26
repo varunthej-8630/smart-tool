@@ -30,7 +30,12 @@
       "import": "./dist/react/index.js",
       "require": "./dist/react/index.cjs"
     },
-    "./react/styles.css": "./dist/react/styles.css"
+    "./react/styles.css": "./dist/react/styles.css",
+    "./studio": {
+      "types": "./dist/studio/index.d.ts",
+      "import": "./dist/studio/index.js",
+      "require": "./dist/studio/index.cjs"
+    }
   },
   "peerDependencies": {
     "react": ">=17.0.0 || >=18.0.0 || >=19.0.0",
@@ -73,6 +78,7 @@
     "@zxing/library": "0.23.0",
     "jsbarcode": "3.12.3",
     "jsqr": "1.4.0",
+    "lucide-react": "^1.96.0",
     "pdfjs-dist": "6.5.438",
     "playwright-core": "1.66.1",
     "qrcode": "1.5.4",

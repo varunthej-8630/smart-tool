@@ -20,3 +20,12 @@
 - **`8007144`** — M3: OpenCV boundary detection, safety gates, perspective warp, worker client.
 - **`726eb44`** — M2: Public TS contracts, JPEG/PNG validation, EXIF 1–8, memory-safe image prep.
 - **`a6fcba9`** — M1: Verified OpenCV worker spike baseline (strict CSP, 5 patches, zero warnings).
+
+## DocPrep Studio Standalone Build (2026-12-26)
+- Added `@printhub/smart-tools/studio` headless export (`src/studio/`): print-layout helpers, PDF Optimizer (vector-safe, signed-PDF guard), Signature Validator (read-only ByteRange + ASN.1 DER/CMS + Web Crypto), ID Copy Maker, Photo Collage Sheet (2/4/6/8/9/12 multi-page), and PDF Utilities (Merge, Split/Extract, Reorder, Rotate, Delete, Images→PDF).
+- Replaced `demo/src/App.tsx` with the 6-tool `DocPrep Studio` dashboard (light/dark theme, hash routing, breadcrumbs, responsive `320`–`1280` px, real-stage animations, lazy `pdfjs-dist` viewer using self-hosted `/smart-tools/pdf.worker.mjs`).
+- Moved `lucide-react` to `devDependencies` so library runtime deps remain strictly `pdf-lib` only.
+- Fixed `ReadonlyArray` syntax in `src/studio/pdf-utilities.ts` and single-row segmented control width in `demo/src/tools/SmartScannerTool.tsx`.
+- Added `vercel.json` for isolated strict-CSP static deployment (CLI not installed locally; not yet deployed).
+- Added `tests/unit/studio.test.ts` (16 tests, total `91/91` PASS) and `scripts/verify-studio-browser.mjs` (all 6 tools, strict CSP, zero external requests, screenshots + synthetic sample PDFs).
+- Added handover docs: `STANDALONE_SETUP.md`, `INTEGRATION_GUIDE.md`, `PUBLIC_API.md`, `FEATURE_STATUS.md`.

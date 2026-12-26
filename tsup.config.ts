@@ -6,6 +6,7 @@ export default defineConfig([
       index: 'src/index.ts',
       'pdf/index': 'src/pdf/index.ts',
       'react/index': 'src/react/index.ts',
+      'studio/index': 'src/studio/index.ts',
     },
     format: ['esm', 'cjs'],
     dts: true,

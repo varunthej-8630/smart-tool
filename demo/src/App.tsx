@@ -1,284 +1,273 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  createSmartToolsEngine,
-  detectRuntimeCapabilities,
-  type ImproveResult,
-  type SmartToolsEngine,
-} from '../../src/index.js';
-import { DocumentImprover } from '../../src/react/index.js';
+  ArrowRight,
+  ChevronRight,
+  CreditCard,
+  FileCheck2,
+  Files,
+  LayoutGrid,
+  Minimize2,
+  Moon,
+  ScanLine,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import { SmartScannerTool } from './tools/SmartScannerTool.js';
+import { PdfOptimizerTool } from './tools/PdfOptimizerTool.js';
+import { SignatureValidatorTool } from './tools/SignatureValidatorTool.js';
+import { IdCopyTool } from './tools/IdCopyTool.js';
+import { PhotoCollageTool } from './tools/PhotoCollageTool.js';
+import { PdfUtilitiesTool } from './tools/PdfUtilitiesTool.js';
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+type ToolId = 'scanner' | 'optimizer' | 'signatures' | 'id-copy' | 'collage' | 'utilities';
+
+interface ToolDef {
+  id: ToolId;
+  title: string;
+  shortDesc: string;
+  fullDesc: string;
+  badge: string;
+  icon: React.ComponentType<{ size?: number }>;
+  cta: string;
 }
 
-type AcceptedChoice = {
-  choice: 'improved' | 'original';
-  result?: ImproveResult;
-  file: File;
-};
+const TOOLS: ToolDef[] = [
+  {
+    id: 'scanner',
+    title: 'Smart Scanner',
+    shortDesc: 'Auto-detect edges, remove background, straighten perspective, and export print-ready Normal or Enhanced PDFs.',
+    fullDesc: 'Turn photos of papers, notebooks, receipts, certificates, or laminated ID cards into crisp cropped scans locally using WebAssembly OpenCV.',
+    badge: 'Local OpenCV',
+    icon: ScanLine,
+    cta: 'Open scanner',
+  },
+  {
+    id: 'optimizer',
+    title: 'PDF Optimizer',
+    shortDesc: 'Inspect pages and embedded images, shrink oversized PDFs with Small, Balanced, or Print profiles while preserving vectors.',
+    fullDesc: 'Recompress JPEG XObjects in place and save with compact streams. Digitally signed PDFs are flagged and protected by default.',
+    badge: 'Vector-safe',
+    icon: Minimize2,
+    cta: 'Optimize PDF',
+  },
+  {
+    id: 'signatures',
+    title: 'Signature Validator',
+    shortDesc: 'Read-only inspection of PDF ByteRange digests and CMS signatures with honest cryptographic status reporting.',
+    fullDesc: 'Verify whether signed PDF bytes remain unmodified offline using Web Crypto. Clearly states trust-store and revocation limitations.',
+    badge: 'Read-only',
+    icon: FileCheck2,
+    cta: 'Inspect PDF',
+  },
+  {
+    id: 'id-copy',
+    title: 'ID Copy Maker',
+    shortDesc: 'Combine front and back ID card photos onto one sheet with automatic boundary cropping and optional cut guides.',
+    fullDesc: 'Choose side-by-side, vertical, front-only, or back-only layouts with 1–4 copies per print sheet and safe ID-card enhancement.',
+    badge: 'Front & back',
+    icon: CreditCard,
+    cta: 'Create ID copy',
+  },
+  {
+    id: 'collage',
+    title: 'Photo Collage Sheet',
+    shortDesc: 'Arrange multiple photos onto crisp multi-page print sheets with 2, 4, 6, 8, 9, or 12-up layouts.',
+    fullDesc: 'Reorder images, pick fit or cover-crop framing, adjust margins, borders, and cut guides, and export directly to PDF.',
+    badge: 'Multi-page',
+    icon: LayoutGrid,
+    cta: 'Build sheet',
+  },
+  {
+    id: 'utilities',
+    title: 'PDF Utilities',
+    shortDesc: 'Merge PDFs, split or extract page ranges, reorder, rotate, delete pages, and convert images to PDF offline.',
+    fullDesc: 'Everyday document preparation tools running entirely in your browser with live PDF preview before downloading.',
+    badge: '6-in-1',
+    icon: Files,
+    cta: 'Open utilities',
+  },
+];
+
+function getInitialTheme(): 'light' | 'dark' {
+  if (typeof window !== 'undefined') {
+    const saved = window.localStorage.getItem('docprep-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  }
+  return 'light';
+}
+
+function getInitialTool(): ToolId | null {
+  if (typeof window !== 'undefined') {
+    const hash = window.location.hash.replace(/^#\/?/, '') as ToolId;
+    if (TOOLS.some((t) => t.id === hash)) return hash;
+  }
+  return null;
+}
 
 export function App(): React.ReactElement {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [accepted, setAccepted] = useState<AcceptedChoice | null>(null);
-  const [lastResult, setLastResult] = useState<ImproveResult | null>(null);
-  const [dragActive, setDragActive] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-      return 'dark';
-    }
-    return 'light';
-  });
-  const [acceptedPdfUrl, setAcceptedPdfUrl] = useState<string | null>(null);
-
-  const galleryInputRef = useRef<HTMLInputElement | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-
-  // React 18/19 StrictMode-safe lazy engine lifecycle:
-  // Creates the lightweight handle inside useEffect so StrictMode's simulated unmount/remount
-  // never leaves a permanently disposed `useMemo` singleton. Zero OpenCV load until button click.
-  const [engine, setEngine] = useState<SmartToolsEngine | null>(null);
-
-  const capabilities = useMemo(() => detectRuntimeCapabilities(), []);
+  const [activeTool, setActiveTool] = useState<ToolId | null>(getInitialTool);
+  const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('docprep-theme', theme);
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
   }, [theme]);
 
   useEffect(() => {
-    const instance = createSmartToolsEngine({
-      assets: {
-        opencvJsUrl: './smart-tools/opencv.js',
-        workerUrl: './smart-tools/geometry.worker.js',
-      },
-      idleTerminateMs: 60_000,
-    });
-    setEngine(instance);
-    return () => {
-      instance.dispose();
-    };
+    const onHash = () => setActiveTool(getInitialTool());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  useEffect(() => {
-    if (accepted?.result?.pdfBlob) {
-      const u = URL.createObjectURL(accepted.result.pdfBlob);
-      setAcceptedPdfUrl(u);
-      return () => URL.revokeObjectURL(u);
+  const navigate = (id: ToolId | null) => {
+    setActiveTool(id);
+    if (typeof window !== 'undefined') {
+      window.location.hash = id ? `#/${id}` : '#/';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    setAcceptedPdfUrl(null);
-    return undefined;
-  }, [accepted]);
+  };
 
-  function handleSelectFile(file: File | null | undefined) {
-    if (!file) return;
-    setSelectedFile(file);
-    setAccepted(null);
-    setLastResult(null);
-  }
+  const current = TOOLS.find((t) => t.id === activeTool) ?? null;
 
-  function handleClear() {
-    setSelectedFile(null);
-    setAccepted(null);
-    setLastResult(null);
-    if (galleryInputRef.current) galleryInputRef.current.value = '';
-    if (cameraInputRef.current) cameraInputRef.current.value = '';
-  }
-
-  function handleDrop(ev: React.DragEvent<HTMLDivElement>) {
-    ev.preventDefault();
-    setDragActive(false);
-    const f = ev.dataTransfer.files?.[0];
-    if (f) handleSelectFile(f);
-  }
-
-  const devDiagnostics = useMemo(() => {
-    if (!lastResult) return null;
-    return {
-      status: lastResult.status,
-      previewMimeType: lastResult.previewMimeType,
-      previewDimensions: `${lastResult.previewWidth}x${lastResult.previewHeight}`,
-      originalBytes: lastResult.originalFile.size,
-      previewBytes: lastResult.previewBlob.size,
-      pdfBytes: lastResult.pdfBlob?.size ?? null,
-      pdfMeta: lastResult.pdfMeta,
-      cropApplied: lastResult.confidence.cropApplied,
-      enhancementApplied: lastResult.confidence.enhancementApplied,
-      selectedFilter: lastResult.selectedFilter,
-      enhancementProfile: lastResult.enhancementProfile,
-      normalAvailable: Boolean(lastResult.variants?.normal?.available),
-      normalBytes: lastResult.variants?.normal?.blob.size ?? null,
-      enhancedAvailable: Boolean(lastResult.variants?.enhanced?.available),
-      enhancedBytes: lastResult.variants?.enhanced?.blob.size ?? null,
-      detectedQuad: lastResult.detectedQuad,
-      diagnostics: lastResult.diagnostics ?? null,
-      warnings: lastResult.warnings.map((w) => w.code),
-      timingsMs: lastResult.timingsMs,
-      deviceClass: capabilities.deviceClass,
-    };
-  }, [lastResult, capabilities.deviceClass]);
+  const renderTool = (id: ToolId) => {
+    switch (id) {
+      case 'scanner':
+        return <SmartScannerTool />;
+      case 'optimizer':
+        return <PdfOptimizerTool />;
+      case 'signatures':
+        return <SignatureValidatorTool />;
+      case 'id-copy':
+        return <IdCopyTool />;
+      case 'collage':
+        return <PhotoCollageTool />;
+      case 'utilities':
+        return <PdfUtilitiesTool />;
+    }
+  };
 
   return (
-    <div className="demo-shell">
-      <header className="demo-header">
-        <div className="demo-brand">
-          <span className="demo-dot" aria-hidden="true" />
-          <span>PrintHub</span>
-          <span className="demo-brand-sub">Smart Document Enhance</span>
+    <div className="st-shell">
+      <header className="st-header">
+        <div className="st-header-inner">
+          <button
+            type="button"
+            className="st-brand"
+            onClick={() => navigate(null)}
+            aria-label="DocPrep Studio home"
+          >
+            <span className="st-brand-mark" aria-hidden="true">
+              <Sparkles size={18} />
+            </span>
+            <span>
+              <span className="st-brand-title">DocPrep Studio</span>
+              <span className="st-brand-sub">Smart Document &amp; Print Preparation</span>
+            </span>
+          </button>
+
+          <div className="st-header-actions">
+            {current && (
+              <button
+                type="button"
+                className="st-btn st-btn-sm"
+                onClick={() => navigate(null)}
+              >
+                All tools
+              </button>
+            )}
+            <button
+              type="button"
+              className="st-icon-btn"
+              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            >
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          className="demo-theme-btn"
-          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-          onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-        >
-          {theme === 'light' ? 'Dark' : 'Light'}
-        </button>
       </header>
 
-      <main className="demo-main">
-        <div className="demo-hero">
-          <h1 className="demo-title">Improve your document photo</h1>
-          <p className="demo-subtitle">
-            Preview your JPG or PNG first, then click Improve Document when you want automatic straightening, cleaner readability, and a print-ready PDF.
-          </p>
-        </div>
-
-        {/* Hidden file inputs for gallery and mobile camera */}
-        <input
-          ref={galleryInputRef}
-          type="file"
-          accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-          className="demo-file-input"
-          aria-label="Choose image from device"
-          onChange={(ev) => handleSelectFile(ev.target.files?.[0])}
-        />
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/jpeg,image/png"
-          capture="environment"
-          className="demo-file-input"
-          aria-label="Take document photo with camera"
-          onChange={(ev) => handleSelectFile(ev.target.files?.[0])}
-        />
-
-        {!selectedFile && (
-          <div
-            className={`demo-dropzone ${dragActive ? 'demo-dropzone-active' : ''}`}
-            onDragOver={(ev) => {
-              ev.preventDefault();
-              setDragActive(true);
-            }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={handleDrop}
-          >
-            <p className="demo-drop-title">Drop a document photo here</p>
-            <p className="demo-drop-hint">Supports JPEG and PNG. Nothing runs automatically on upload.</p>
-            <div className="demo-picker-row">
-              <button
-                type="button"
-                className="ph-si-btn ph-si-btn-primary"
-                onClick={() => galleryInputRef.current?.click()}
-              >
-                Select image
-              </button>
-              <button
-                type="button"
-                className="ph-si-btn ph-si-btn-secondary"
-                onClick={() => cameraInputRef.current?.click()}
-              >
-                Take photo
-              </button>
-            </div>
-          </div>
-        )}
-
-        {selectedFile && (
+      <main className="st-main">
+        {!current ? (
           <>
-            <div className="demo-topbar">
-              <span className="demo-file-meta">
-                {selectedFile.name} · {formatBytes(selectedFile.size)}
+            <section className="st-hero">
+              <span className="st-pill">
+                <ShieldCheck size={14} /> 100% local browser processing
               </span>
-              <button
-                type="button"
-                className="ph-si-btn ph-si-btn-secondary"
-                onClick={handleClear}
-              >
-                Select another document
+              <h1>Prepare any document for clean printing</h1>
+              <p>
+                Scan, straighten, compress, inspect signatures, lay out ID copies, build photo
+                sheets, and organize PDFs — directly on your device with zero uploads.
+              </p>
+            </section>
+
+            <section className="st-tool-grid" aria-label="Document preparation tools">
+              {TOOLS.map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    className="st-card"
+                    data-tool-card={tool.id}
+                    onClick={() => navigate(tool.id)}
+                  >
+                    <span className="st-card-icon" aria-hidden="true">
+                      <Icon size={22} />
+                    </span>
+                    <h2>{tool.title}</h2>
+                    <p>{tool.shortDesc}</p>
+                    <div className="st-card-foot">
+                      <span>{tool.badge}</span>
+                      <span aria-hidden="true">
+                        {tool.cta} <ArrowRight size={14} className="st-inline-icon" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </section>
+
+            <div className="st-privacy-strip" role="note">
+              <ShieldCheck size={18} />
+              <span>
+                Files stay on your device. No servers, no cloud uploads, no accounts, and no
+                original files are ever overwritten automatically.
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <nav className="st-breadcrumb" aria-label="Breadcrumb">
+              <button type="button" className="st-link-btn" onClick={() => navigate(null)}>
+                Tools
               </button>
+              <ChevronRight size={14} aria-hidden="true" />
+              <span aria-current="page">{current.title}</span>
+            </nav>
+
+            <div className="st-tool-head">
+              <div>
+                <h1>{current.title}</h1>
+                <p>{current.fullDesc}</p>
+              </div>
+              <span className="st-pill">{current.badge}</span>
             </div>
 
-            {!accepted && engine ? (
-              <DocumentImprover
-                file={selectedFile}
-                engine={engine}
-                onResult={(res) => setLastResult(res)}
-                onAccept={(res) => {
-                  setLastResult(res);
-                  setAccepted({ choice: 'improved', result: res, file: selectedFile });
-                }}
-                onKeepOriginal={(_file, res) => {
-                  if (res) setLastResult(res);
-                  setAccepted({ choice: 'original', result: res, file: selectedFile });
-                }}
-              />
-            ) : !accepted ? null : (
-              <div className="demo-accepted-card" role="status" aria-live="polite">
-                <strong>
-                  {accepted.choice === 'improved'
-                    ? 'Improved document selected'
-                    : 'Original document kept'}
-                </strong>
-                <p>
-                  {accepted.choice === 'improved'
-                    ? 'Your host app would now attach this approved document to the PrintHub order. Your original file was never overwritten.'
-                    : 'Your untouched original file remains selected for printing.'}
-                </p>
-                <div className="ph-si-actions">
-                  {acceptedPdfUrl && (
-                    <a
-                      href={acceptedPdfUrl}
-                      download={`${selectedFile.name.replace(/\.[^.]+$/, '') || 'document'}.pdf`}
-                      className="ph-si-btn ph-si-btn-primary"
-                    >
-                      Download PDF
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    className="ph-si-btn ph-si-btn-secondary"
-                    onClick={handleClear}
-                  >
-                    Select another document
-                  </button>
-                </div>
-              </div>
-            )}
+            {renderTool(current.id)}
           </>
         )}
-
-        <p className="demo-privacy">
-          Processed privately on your device. Documents are never uploaded to external servers or modified automatically.
-        </p>
-
-        {/* Separate development diagnostics — not part of DocumentImprover */}
-        <details className="demo-dev-details">
-          <summary>Developer diagnostics (demo only)</summary>
-          <pre className="demo-dev-pre">
-            {JSON.stringify(
-              {
-                supported: capabilities.supported,
-                deviceClass: capabilities.deviceClass,
-                provisionalMaxInputPixels: capabilities.provisionalMaxInputPixels,
-                lastResult: devDiagnostics,
-              },
-              null,
-              2,
-            )}
-          </pre>
-        </details>
       </main>
+
+      <footer className="st-footer">
+        DocPrep Studio — Local-only document &amp; print preparation toolkit. No files leave your
+        browser.
+      </footer>
     </div>
   );
 }

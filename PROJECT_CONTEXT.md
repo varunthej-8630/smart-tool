@@ -46,3 +46,10 @@ All four paths below were verified on disk during Phase 0 discovery (2026-12-26)
 - **PrintHub Portal Integration (Phase 3):** BLOCKED pending owner confirmation of authoritative repo (`D:\printdrop` `release/v1.0` vs `D:\printdrop-review` `9fa34a5`) and Electron 22 `file://` + `'wasm-unsafe-eval'` CSP change.
 - **Animated UI Redesign (Phase 6):** NOT STARTED (held back intentionally until scanner engine quality is approved).
 - **M7 / Release / GitHub push:** ON HOLD.
+
+## Standalone Studio Update (2026-12-26)
+Built the independent **DocPrep Studio** (Smart Document & Print Preparation Studio) web app inside `demo/` backed by a new headless `@printhub/smart-tools/studio` entrypoint (`src/studio/`). Zero PrintHub auth, roles, database, payments, Razorpay, or printer queues.
+- **6 working local-only tools:** Smart Scanner, PDF Optimizer, Signature Validator (read-only Web Crypto), ID Copy Maker, Photo Collage Sheet (2/4/6/8/9/12 multi-page), and PDF Utilities (Merge/Split/Extract/Reorder/Rotate/Delete/Images→PDF).
+- **UI & Assets:** Neutral light/dark theme (`demo/src/studio.css`), `lucide-react` & `pdfjs-dist` kept strictly in `devDependencies` (library runtime deps stay strictly `pdf-lib`). Self-hosted `pdf.worker.mjs` under `/smart-tools/`.
+- **Deployment prep:** Root `vercel.json` configured with strict `PRODUCTION_CSP`, SPA rewrite, `.wasm`/`.mjs` headers (`vercel` CLI not installed locally — not yet deployed online).
+- **New handover docs:** `STANDALONE_SETUP.md`, `INTEGRATION_GUIDE.md`, `PUBLIC_API.md`, `FEATURE_STATUS.md`.

@@ -40,3 +40,14 @@ Convert ordinary smartphone photographs of physical papers, documents, notebooks
 - **Privacy & Security:** 100% local in-browser processing; zero external network requests; strict CSP (`script-src 'self' 'wasm-unsafe-eval'`); zero PII logged or committed to Git.
 - **Performance:** Lazy-load OpenCV (`0` requests before user click) and `pdf-lib`; idle worker termination (`60 s`); single-flight processing with cancellation & stale-result protection; zero leaked `cv.Mat` handles.
 - **Quality & Honesty:** Synthetic test passes alone do NOT establish production readiness; never report `PARTIAL` or `NOT STARTED` items as `COMPLETE`.
+
+## Standalone DocPrep Studio Requirements (Added 2026-12-26)
+| ID | Requirement | Status |
+|---|---|---|
+| DS-F1 | Smart PDF Optimizer (analyze, `small`/`balanced`/`print`, vector-safe, signed PDF derivative warning) | COMPLETE |
+| DS-F2 | Read-only PDF Signature Validator (`ByteRange` + ASN.1 DER/CMS + Web Crypto, 5 honest statuses, offline disclaimers) | COMPLETE |
+| DS-F3 | ID Copy Maker (`side-by-side`, `vertical`, `front-only`, `back-only`, 1–4 copies, cut guides, borders) | COMPLETE |
+| DS-F4 | Photo Collage & Print Sheet Maker (`2/4/6/8/9/12`, `fit`/`crop`, reorder, multi-page PDF) | COMPLETE |
+| DS-F5 | PDF Utilities (merge, split/extract ranges, reorder, rotate, delete, images → PDF) | COMPLETE |
+| DS-F6 | Neutral light/dark dashboard, responsive `320`–`1280` px, strict CSP, stage-matched animations (`prefers-reduced-motion` safe) | COMPLETE |
+| DS-F7 | Isolated Vercel static deployment config (`vercel.json`) | PARTIAL (config ready; CLI not installed) |

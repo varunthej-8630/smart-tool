@@ -6,6 +6,7 @@ import { defineConfig } from 'vite';
 const root = path.resolve(import.meta.dirname, '..');
 const assetsDir = path.join(root, 'assets');
 const distWorker = path.join(root, 'dist', 'geometry.worker.js');
+const pdfjsWorker = path.join(root, 'node_modules', 'pdfjs-dist', 'build', 'pdf.worker.mjs');
 
 /**
  * Strict production CSP — unchanged, zero 'unsafe-eval', zero 'unsafe-inline', zero data: in connect-src.
@@ -37,14 +38,16 @@ function serveSmartToolsAssets() {
           const target =
             base === 'geometry.worker.js'
               ? distWorker
-              : path.join(assetsDir, base);
+              : base === 'pdf.worker.mjs'
+                ? pdfjsWorker
+                : path.join(assetsDir, base);
           if (fs.existsSync(target) && fs.statSync(target).isFile()) {
             const ext = path.extname(target);
             res.setHeader(
               'Content-Type',
               ext === '.wasm'
                 ? 'application/wasm'
-                : ext === '.js'
+                : ext === '.js' || ext === '.mjs'
                   ? 'application/javascript; charset=utf-8'
                   : 'application/json; charset=utf-8',
             );
@@ -70,6 +73,9 @@ function serveSmartToolsAssets() {
       }
       if (fs.existsSync(distWorker)) {
         fs.copyFileSync(distWorker, path.join(outDir, 'geometry.worker.js'));
+      }
+      if (fs.existsSync(pdfjsWorker)) {
+        fs.copyFileSync(pdfjsWorker, path.join(outDir, 'pdf.worker.mjs'));
       }
     },
   };
