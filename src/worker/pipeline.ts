@@ -1,4 +1,8 @@
-import { resolveQualityResultStatus } from '../quality.js';
+import {
+  assessImageQuality,
+  isEligibleForFullFrameEnhancement,
+  resolveQualityResultStatus,
+} from '../quality.js';
 import type { QualityResultStatus, SmartToolsWarning } from '../types.js';
 import { enhanceDocumentSafely, type SafeEnhanceResult } from './enhance.js';
 import {
@@ -33,15 +37,19 @@ export interface ProcessDocumentPipelineResult {
 }
 
 /**
- * Combined Milestone 3 + Milestone 4 OpenCV processing pipeline:
- * 1. Boundary detection & optional perspective warp (M3)
- * 2. Quality assessment, conservative LAB-`L` enhancement & 9 quality guards (M4)
+ * Combined Milestone 3 + Milestone 4 OpenCV processing pipeline with decoupled decisions:
+ * 1. Safe cropping & perspective correction (M3)
+ * 2. Independent safe full-frame or cropped readability enhancement + 9 quality guards (M4)
  *
- * Safe fallback chaining:
- * - Boundary fallback -> returns `fallback_original` with original untouched.
- * - Warp succeeded + enhancement rejected -> retains safe perspective-corrected result (`enhanced`).
- * - No crop needed + enhancement applied -> `enhanced_no_crop`.
- * - No crop needed + already readable -> `already_good` (unmodified!).
+ * Key decoupling behavior:
+ * - If boundary detection falls back (e.g. curved notebook edges, textured desk, partial edge,
+ *   or rejected internal box), we do NOT automatically abandon enhancement. If the image passes
+ *   conservative document-likeness eligibility (not blurry, not vivid landscape photo, not noisy,
+ *   not overexposed), we attempt safe full-frame enhancement WITHOUT cropping.
+ * - If safe full-frame enhancement succeeds -> `enhanced_no_crop`.
+ * - If boundary warp succeeded and enhancement fails guards -> retains safe warped result (`enhanced`).
+ * - If no crop needed and document is already clean -> `already_good` (original untouched!).
+ * - If neither safe crop nor safe enhancement applies -> `fallback_original` (original untouched!).
  */
 export function processDocumentPipeline(
   cv: any,
@@ -53,8 +61,7 @@ export function processDocumentPipeline(
   const boundary = detectAndWarpDocument(cv, proxy, working, options);
   const warnings: SmartToolsWarning[] = [...boundary.selection.warnings];
 
-  // Never enhance uncertain / non-document / ambiguous / blurry fallback photographs.
-  if (boundary.outcome === 'fallback_original' || options?.enableEnhancement === false) {
+  if (options?.enableEnhancement === false) {
     const status = resolveQualityResultStatus({
       boundaryOutcome: boundary.outcome,
       enhancementApplied: false,
@@ -74,6 +81,68 @@ export function processDocumentPipeline(
         total: Number((performance.now() - tStart).toFixed(2)),
       },
       leakedHandles: boundary.diagnostics.leakedHandles,
+    };
+  }
+
+  // Decoupled full-frame enhancement when cropping was skipped/rejected safely.
+  if (boundary.outcome === 'fallback_original') {
+    const preMetrics = assessImageQuality(working.rgba, working.width, working.height);
+    const eligibility = isEligibleForFullFrameEnhancement(preMetrics);
+    if (!eligibility.eligible) {
+      return {
+        status: 'fallback_original',
+        boundary,
+        enhancement: null,
+        finalImage: null,
+        modified: false,
+        warnings,
+        timingsMs: {
+          detect: boundary.timingsMs.detect,
+          warp: boundary.timingsMs.warp,
+          enhance: 0,
+          total: Number((performance.now() - tStart).toFixed(2)),
+        },
+        leakedHandles: boundary.diagnostics.leakedHandles,
+      };
+    }
+
+    const enhancement = enhanceDocumentSafely(cv, working, {
+      retainCandidate: options?.retainCandidate,
+    });
+    warnings.push(...enhancement.warnings);
+
+    if (enhancement.enhancementApplied) {
+      return {
+        status: 'enhanced_no_crop',
+        boundary,
+        enhancement,
+        finalImage: enhancement.output,
+        modified: true,
+        warnings,
+        timingsMs: {
+          detect: boundary.timingsMs.detect,
+          warp: boundary.timingsMs.warp,
+          enhance: enhancement.durationMs,
+          total: Number((performance.now() - tStart).toFixed(2)),
+        },
+        leakedHandles: boundary.diagnostics.leakedHandles + enhancement.leakedHandles,
+      };
+    }
+
+    return {
+      status: enhancement.plan.isAlreadyGood ? 'already_good' : 'fallback_original',
+      boundary,
+      enhancement,
+      finalImage: null,
+      modified: false,
+      warnings,
+      timingsMs: {
+        detect: boundary.timingsMs.detect,
+        warp: boundary.timingsMs.warp,
+        enhance: enhancement.durationMs,
+        total: Number((performance.now() - tStart).toFixed(2)),
+      },
+      leakedHandles: boundary.diagnostics.leakedHandles + enhancement.leakedHandles,
     };
   }
 

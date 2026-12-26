@@ -492,9 +492,18 @@ export function detectAndWarpDocument(
     }
 
     // --- Pass B1: Color-distance segmentation from border median (handles patterned/colored desks & shadows) ---
+    // Always run Pass B unless Pass A1 (`canny-normal`) already found a clean, non-edge-leaked quad.
+    // On curved/textured scenes (e.g., notebooks on mesh desks), `canny-tight` may leak into the
+    // image border while Otsu cleanly isolates the paper sheet.
     const stillNeedsPassB =
       rawCandidates.length === 0 ||
-      !rawCandidates.some((c) => c.heuristicScore >= confidenceThreshold && c.contrastScore >= 0.35);
+      !rawCandidates.some(
+        (c) =>
+          c.pass === 'canny-normal' &&
+          c.heuristicScore >= confidenceThreshold &&
+          c.contrastScore >= 0.35 &&
+          c.edgesTouching === 0,
+      );
     if (stillNeedsPassB) {
       passesExecuted.push('chroma');
       const bg = sampleBorderRgb(proxy.rgba, proxy.width, proxy.height);

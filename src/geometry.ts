@@ -550,7 +550,19 @@ export function selectBestBoundaryCandidate(
     }
   }
 
-  const best = outerFiltered[0]!;
+  // Prefer clean non-edge-touching outer quads over edge-leaked contours (unless full-frame).
+  // Example: on a curved notebook over a textured desk, `canny-tight` may merge into the bottom
+  // frame edge while `otsu` cleanly bounds the entire sheet inside the frame.
+  const rankedCandidates = [...outerFiltered].sort((a, b) => {
+    const aFull = isFullFrameQuad(a.quad, ctx.width, ctx.height, fullFrameAreaRatio);
+    const bFull = isFullFrameQuad(b.quad, ctx.width, ctx.height, fullFrameAreaRatio);
+    const aEdgeLeaked = a.edgesTouching >= 1 && !aFull && a.areaRatio < fullFrameAreaRatio;
+    const bEdgeLeaked = b.edgesTouching >= 1 && !bFull && b.areaRatio < fullFrameAreaRatio;
+    if (aEdgeLeaked !== bEdgeLeaked) return aEdgeLeaked ? 1 : -1;
+    return b.heuristicScore - a.heuristicScore;
+  });
+
+  const best = rankedCandidates[0]!;
   const angleValid = best.minAngleDeg >= 45 && best.maxAngleDeg <= 135;
 
   // Tiny document safety gate.

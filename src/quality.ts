@@ -297,6 +297,42 @@ export function assessImageQuality(
   };
 }
 
+export interface FullFrameEligibility {
+  eligible: boolean;
+  reason: string | null;
+}
+
+/**
+ * Decides whether a document whose boundary detection fell back (e.g. curved notebook,
+ * textured desk, partial edge touch, or rejected internal box) is still safe for
+ * conservative, full-frame readability enhancement without cropping.
+ *
+ * Rejects severely blurry/blank images, glare/overexposure, noisy images, and clearly
+ * colourful natural photographs (e.g. outdoor landscapes, portraits).
+ */
+export function isEligibleForFullFrameEnhancement(metrics: QualityMetrics): FullFrameEligibility {
+  if (metrics.isBlurry) {
+    return { eligible: false, reason: 'SEVERE_BLUR' };
+  }
+  if (metrics.isOverexposedOrGlare) {
+    return { eligible: false, reason: 'OVEREXPOSED_OR_GLARE' };
+  }
+  if (metrics.isNoisy) {
+    return { eligible: false, reason: 'NOISY_IMAGE' };
+  }
+  // Reject vividly colourful non-paper photos (landscapes, food, colourful snapshots).
+  // Allow low-to-moderate chroma (white/cream/ruled notebooks, faint ink, coloured stamps,
+  // warm indoor tungsten lighting) and pastel paper documents.
+  if (!metrics.isLightPaperBackground && metrics.colorfulnessScore >= 0.40 && metrics.localContrastScore < 0.65) {
+    return { eligible: false, reason: 'NON_DOCUMENT_COLOUR_SCENE' };
+  }
+  // Require real visual detail (text/lines) — skip smooth gradients/solid walls.
+  if (metrics.sharpnessVariance < 65 && metrics.localContrastScore < 0.25) {
+    return { eligible: false, reason: 'INSUFFICIENT_DOCUMENT_DETAIL' };
+  }
+  return { eligible: true, reason: null };
+}
+
 /**
  * Determines conservative enhancement steps from measured quality metrics.
  * Avoids unnecessary enhancement of already readable, colored, blurry, or overexposed inputs.

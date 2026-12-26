@@ -57,10 +57,12 @@ export {
   checkEnhancementQualityGuards,
   DEFAULT_ENHANCE_THRESHOLDS,
   evaluateEnhancementPlan,
+  isEligibleForFullFrameEnhancement,
   resolveQualityResultStatus,
   type EnhancementGuardResult,
   type EnhancementGuardViolation,
   type EnhancementPlan,
+  type FullFrameEligibility,
   type QualityMetrics,
 } from './quality.js';
 

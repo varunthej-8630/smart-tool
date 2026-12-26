@@ -3,6 +3,7 @@ import {
   assessImageQuality,
   checkEnhancementQualityGuards,
   evaluateEnhancementPlan,
+  isEligibleForFullFrameEnhancement,
   resolveQualityResultStatus,
 } from '../../src/index.js';
 
@@ -119,6 +120,21 @@ describe('quality assessment & enhancement plan (M4)', () => {
     expect(
       resolveQualityResultStatus({ boundaryOutcome: 'no_crop_aligned', enhancementApplied: false, isAlreadyGood: false }),
     ).toBe('fallback_original');
+  });
+
+  it('gates full-frame enhancement eligibility cleanly (accepts dim doc, rejects blur/vivid photo)', () => {
+    // Dim ruled-paper-like image with dark text
+    const dimDoc = makeSolid(160, 160, 168, 168, 164);
+    drawCrispLines(dimDoc, 160, 160, [50, 50, 60]);
+    expect(isEligibleForFullFrameEnhancement(assessImageQuality(dimDoc, 160, 160)).eligible).toBe(true);
+
+    // Flat blurry scene rejected
+    const flat = makeSolid(120, 120, 180, 180, 180);
+    expect(isEligibleForFullFrameEnhancement(assessImageQuality(flat, 120, 120)).eligible).toBe(false);
+
+    // Vivid colourful non-paper scene rejected
+    const vivid = makeSolid(160, 160, 10, 140, 230);
+    expect(isEligibleForFullFrameEnhancement(assessImageQuality(vivid, 160, 160, 100)).eligible).toBe(false);
   });
 });
 
