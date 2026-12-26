@@ -32,6 +32,16 @@ export interface QualityMetrics {
   meanSaturation: number;
   /** Heuristic colorfulness index (0..1); separates colored paper/photos from white paper. */
   colorfulnessScore: number;
+  /** Fraction of pixels with noticeable chroma (max-min >= 22). */
+  chromaRatio?: number;
+  /** Fraction of YCbCr skin-tone cluster pixels (portrait/ID-card indicator). */
+  skinLikeRatio?: number;
+  /** Peak tile saturation across a 6x6 grid (0..1; detects photo/logo/stamp patches on white cards). */
+  maxTileSat?: number;
+  /** Number of tiles (out of 36) with average saturation > 0.18. */
+  satTiles?: number;
+  /** Gate indicating whether an ID-card/photo-safe enhancement profile must be used. */
+  isPhotographicOrIdCard?: boolean;
   /** High-frequency residual estimate in smooth regions (noise indicator). */
   noiseEstimate: number;
   /** Gate indicating whether safe light-paper illumination normalization is appropriate. */
@@ -44,7 +54,7 @@ export interface QualityMetrics {
   isNoisy: boolean;
 }
 
-export type EnhancementProfile = 'none' | 'gentle-safe' | 'scan-clean';
+export type EnhancementProfile = 'none' | 'gentle-safe' | 'scan-clean' | 'id-safe';
 
 export interface EnhancementPlan {
   profile: EnhancementProfile;
@@ -166,6 +176,11 @@ export function assessImageQuality(
   const tileHists: Uint32Array[] = Array.from({ length: grid * grid }, () => new Uint32Array(256));
   const tileCounts = new Uint32Array(grid * grid);
 
+  // Fine 6x6 grid for local photographic/portrait/colour-emblem patch detection (ID cards!).
+  const cGrid = 6;
+  const cTileSatSum = new Float64Array(cGrid * cGrid);
+  const cTileCnt = new Uint32Array(cGrid * cGrid);
+
   let sampleCount = 0;
   let sumLuma = 0;
   let highlightCount = 0;
@@ -173,11 +188,15 @@ export function assessImageQuality(
   let glareCount = 0;
   let sumSat = 0;
   let chromaticCount = 0;
+  let chroma22Count = 0;
+  let skinLikeCount = 0;
 
   for (let y = y0; y < y1; y += stride) {
     const gy = Math.min(grid - 1, Math.floor(((y - y0) * grid) / roiH));
+    const cy = Math.min(cGrid - 1, Math.floor(((y - y0) * cGrid) / roiH));
     for (let x = x0; x < x1; x += stride) {
       const gx = Math.min(grid - 1, Math.floor(((x - x0) * grid) / roiW));
+      const cx = Math.min(cGrid - 1, Math.floor(((x - x0) * cGrid) / roiW));
       const idx = (y * width + x) * 4;
       const r = rgba[idx]!;
       const g = rgba[idx + 1]!;
@@ -200,7 +219,21 @@ export function assessImageQuality(
       const sat = maxC > 0 ? (chroma * 255) / maxC : 0;
       sumSat += sat;
       if (chroma >= 26) chromaticCount++;
+      if (chroma >= 22) chroma22Count++;
       if (l >= 247 && chroma <= 12) glareCount++;
+
+      const cti = cy * cGrid + cx;
+      cTileSatSum[cti]! += maxC > 0 ? chroma / maxC : 0;
+      cTileCnt[cti]!++;
+
+      // YCbCr skin-tone cluster (detects portrait photographs inside white ID cards/forms).
+      if (r > 65 && g > 40 && b > 20) {
+        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+        if (cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) {
+          skinLikeCount++;
+        }
+      }
 
       sampleCount++;
     }
@@ -299,13 +332,34 @@ export function assessImageQuality(
     noiseEstimate = (smoothDiffs[smoothDiffs.length >> 1]! ?? 0) * 0.55;
   }
 
+  const chromaRatio = sampleCount > 0 ? chroma22Count / sampleCount : 0;
+  const skinLikeRatio = sampleCount > 0 ? skinLikeCount / sampleCount : 0;
+  let maxTileSat = 0;
+  let satTiles = 0;
+  for (let i = 0; i < cGrid * cGrid; i++) {
+    const cnt = cTileCnt[i]!;
+    if (cnt === 0) continue;
+    const avg = cTileSatSum[i]! / cnt;
+    if (avg > maxTileSat) maxTileSat = avg;
+    if (avg > 0.18) satTiles++;
+  }
+
+  // Photographic / ID-card detector (document-agnostic):
+  // True when an image contains substantial localized colour patches (portraits, emblems,
+  // banners, coloured stamps/logos) or a skin-tone photo patch on a light background.
+  const isPhotographicOrIdCard =
+    (satTiles >= 2 && maxTileSat >= 0.25) ||
+    (skinLikeRatio >= 0.045 && chromaRatio >= 0.08);
+
   const isLightPaperBackground =
     backgroundLuminance >= DEFAULT_ENHANCE_THRESHOLDS.lightBgMinLuminance &&
     colorfulnessScore < DEFAULT_ENHANCE_THRESHOLDS.lightBgMaxColorfulness &&
     highlightClipPct < 75;
   // Stronger gate for Scan Clean (Magic Color) profile: strictly neutral/white-paper documents
-  // (notebooks, printed A4, bills, forms) — excludes cream/coloured paper, certificates, IDs, and photos.
+  // (notebooks, printed A4, bills, forms) — EXCLUDES ID cards, portrait photos, cream/coloured
+  // paper, certificates, and natural photographs.
   const isConfirmedWhitePaper =
+    !isPhotographicOrIdCard &&
     backgroundLuminance >= 132 &&
     colorfulnessScore < 0.20 &&
     meanSaturation < 48 &&
@@ -337,6 +391,11 @@ export function assessImageQuality(
     glarePct: Number(glarePct.toFixed(2)),
     meanSaturation: Number(meanSaturation.toFixed(2)),
     colorfulnessScore: Number(colorfulnessScore.toFixed(4)),
+    chromaRatio: Number(chromaRatio.toFixed(4)),
+    skinLikeRatio: Number(skinLikeRatio.toFixed(4)),
+    maxTileSat: Number(maxTileSat.toFixed(4)),
+    satTiles,
+    isPhotographicOrIdCard,
     noiseEstimate: Number(noiseEstimate.toFixed(2)),
     isLightPaperBackground,
     isBlurry,
@@ -478,12 +537,16 @@ export function evaluateEnhancementPlan(metrics: QualityMetrics): EnhancementPla
 
   const profile: EnhancementProfile = !anyAction
     ? 'none'
-    : needsScanClean
-      ? 'scan-clean'
-      : 'gentle-safe';
+    : metrics.isPhotographicOrIdCard
+      ? 'id-safe'
+      : needsScanClean
+        ? 'scan-clean'
+        : 'gentle-safe';
 
   if (profile === 'scan-clean') {
     reasons.push('scan-clean-white-paper');
+  } else if (profile === 'id-safe') {
+    reasons.push('id-card-photo-safe');
   }
 
   return {

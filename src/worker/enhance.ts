@@ -264,7 +264,34 @@ export function enhanceDocumentSafely(
     const bOrig = scope.track(channels.get(2));
 
     // Step 1: Automatic profile-based illumination normalization & paper cleaning
-    if (plan.profile === 'scan-clean') {
+    if (plan.profile === 'id-safe') {
+      // ID-card & photo-safe profile: VERY gentle shadow/lighting lift ONLY.
+      // Preserves portrait skin tones, government symbols, tricolor, security patterns, QR codes,
+      // and avoids amplifying glossy lamination reflections, fabric texture, or JPEG compression noise.
+      const illum = buildIlluminationMap(cv, lCurr, scope);
+      const lData = lCurr.data as Uint8Array;
+      const iData = illum.data as Uint8Array;
+      const outL = new Uint8Array(lData.length);
+      const targetBg = Math.min(242, Math.max(218, metricsBefore.backgroundLuminance));
+
+      for (let i = 0; i < lData.length; i++) {
+        const orig = lData[i]!;
+        // Protect bright highlights & portrait background from going chalky or blowing out reflections.
+        if (orig >= 218) {
+          outL[i] = orig;
+          continue;
+        }
+        const bg = Math.max(85, iData[i]!);
+        const gain = Math.min(1.28, targetBg / bg);
+        const alpha = orig < 150 ? 0.22 : 0.30;
+        const lifted = Math.min(242, orig * gain);
+        outL[i] = Math.round(orig * (1 - alpha) + lifted * alpha);
+      }
+
+      const lIdMat = scope.track(cv.matFromArray(input.height, input.width, cv.CV_8UC1, outL));
+      lCurr = lIdMat;
+      appliedSteps.push('id-safe-lighting-balance');
+    } else if (plan.profile === 'scan-clean') {
       const illum = buildIlluminationMap(cv, lCurr, scope);
       lCurr = applyScanCleanLuminance(
         cv,
@@ -300,8 +327,8 @@ export function enhanceDocumentSafely(
       appliedSteps.push('illumination-correction');
     }
 
-    // Step 2: Conditional gentle CLAHE (skip on scan-clean, which already stretched ink cleanly)
-    if (plan.profile !== 'scan-clean' && plan.applyClahe) {
+    // Step 2: Conditional gentle CLAHE (skip on scan-clean & id-safe to avoid texture/glare amplification)
+    if (plan.profile !== 'scan-clean' && plan.profile !== 'id-safe' && plan.applyClahe) {
       const clahe = scope.track(new cv.CLAHE(1.4, new cv.Size(8, 8)));
       const lClahe = scope.track(new cv.Mat());
       clahe.apply(lCurr, lClahe);
@@ -311,10 +338,11 @@ export function enhanceDocumentSafely(
       appliedSteps.push('gentle-clahe');
     }
 
-    // Step 3: Conditional noise-aware unsharp mask
+    // Step 3: Conditional noise-aware unsharp mask (skip on id-safe to avoid magnifying fabric/glare/JPEG grain)
     const shouldSharpen =
-      plan.applyMildSharpen ||
-      (plan.profile === 'scan-clean' && metricsBefore.noiseEstimate <= 5.5);
+      plan.profile !== 'id-safe' &&
+      (plan.applyMildSharpen ||
+        (plan.profile === 'scan-clean' && metricsBefore.noiseEstimate <= 5.5));
     if (shouldSharpen) {
       const amount = plan.profile === 'scan-clean' ? 0.30 : plan.sharpenAmount;
       const blurred = scope.track(new cv.Mat());

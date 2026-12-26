@@ -424,14 +424,56 @@ function fitQuadFromHullContour(
 }
 
 /**
+ * Detects thin solid near-white border / scanner-app footer bars along the top and bottom
+ * of an image (e.g., "Scanned with ..." strips) so they can be masked OUT during contour
+ * detection without blindly cropping the document itself.
+ */
+function detectScannerBorderMask(
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+): { top: number; bottom: number } {
+  const isNearWhiteRow = (y: number): boolean => {
+    let white = 0;
+    let total = 0;
+    const step = Math.max(1, Math.floor(w / 120));
+    for (let x = 0; x < w; x += step) {
+      const i = (y * w + x) * 4;
+      const r = rgba[i]!;
+      const g = rgba[i + 1]!;
+      const b = rgba[i + 2]!;
+      const l = 0.299 * r + 0.587 * g + 0.114 * b;
+      const c = Math.max(r, g, b) - Math.min(r, g, b);
+      if (l >= 232 && c <= 22) white++;
+      total++;
+    }
+    return total > 0 && white / total >= 0.80;
+  };
+
+  const maxTop = Math.floor(h * 0.08);
+  const maxBot = Math.floor(h * 0.12);
+  let top = 0;
+  while (top < maxTop && isNearWhiteRow(top)) top++;
+  let bottom = 0;
+  while (bottom < maxBot && isNearWhiteRow(h - 1 - bottom)) bottom++;
+  // Ignore tiny 1-2 px white edges or genuine full-frame white documents.
+  return {
+    top: top >= 3 ? top : 0,
+    bottom: bottom >= 3 ? bottom : 0,
+  };
+}
+
+/**
  * Gently expands straight quad edges outward if the raw hull contour bows outward
- * (curved notebook pages), capped conservatively so surrounding desk isn't pulled in.
+ * (curved notebook pages), capped conservatively so surrounding desk or glossy lamination
+ * pouches aren't pulled in.
  */
 function expandQuadToPreserveCurvedEdges(
   quad: Quad,
   hullPoints: readonly Point2D[],
   w: number,
   h: number,
+  isCrispQuad = false,
 ): Quad {
   if (hullPoints.length < 4) return quad;
   let cx = 0;
@@ -443,7 +485,9 @@ function expandQuadToPreserveCurvedEdges(
   cx /= 4;
   cy /= 4;
 
-  const maxPush = Math.round(Math.min(w, h) * 0.035);
+  // Use a tighter cap on already-rectangular 4-vertex quads (e.g. laminated ID cards)
+  // so translucent rounded pouch glare doesn't inflate the corners into surrounding fabric.
+  const maxPush = Math.round(Math.min(w, h) * (isCrispQuad ? 0.012 : 0.035));
   const edgeShift = [0, 0, 0, 0];
   const normals: Array<{ nx: number; ny: number }> = [];
 
@@ -584,7 +628,7 @@ function extractCandidatesFromBinary(
           try {
             cv.convexHull(c, hull);
             hullPts = readMatPoints(hull);
-            matchedQuad = expandQuadToPreserveCurvedEdges(matchedQuad, hullPts, w, h);
+            matchedQuad = expandQuadToPreserveCurvedEdges(matchedQuad, hullPts, w, h, true);
           } finally {
             hull.delete();
           }
@@ -828,10 +872,23 @@ export function detectAndWarpDocument(
         allowHullLineFit: true,
       });
 
-      // --- Pass B2: Otsu luminance thresholding (handles grayscale/shadowed scenes) ---
+      // --- Pass B2: Otsu luminance thresholding (handles grayscale/shadowed scenes & laminated IDs) ---
       passesExecuted.push('otsu');
       const otsu = detectScope.track(new cv.Mat());
       cv.threshold(blurred, otsu, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
+      // Mask out pure-white scanner-app header/footer bars during contour extraction ONLY
+      // so footer strips cannot merge with or distract from the actual document/card inside.
+      const borderBars = detectScannerBorderMask(proxy.rgba, proxy.width, proxy.height);
+      if (borderBars.top > 0 || borderBars.bottom > 0) {
+        const od = otsu.data as Uint8Array;
+        if (borderBars.top > 0) {
+          od.fill(0, 0, Math.min(od.length, borderBars.top * proxy.width));
+        }
+        if (borderBars.bottom > 0) {
+          const start = Math.max(0, (proxy.height - borderBars.bottom) * proxy.width);
+          od.fill(0, start, od.length);
+        }
+      }
       const otsuClean = detectScope.track(new cv.Mat());
       cv.morphologyEx(otsu, otsuClean, cv.MORPH_OPEN, openKernel);
       cv.morphologyEx(otsuClean, otsuClean, cv.MORPH_CLOSE, openKernel);

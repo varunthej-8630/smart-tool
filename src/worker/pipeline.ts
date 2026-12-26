@@ -7,6 +7,10 @@ import type { QualityResultStatus, SmartToolsWarning } from '../types.js';
 import { maybeDewarpCurvedPage, type DewarpResult } from './dewarp.js';
 import { enhanceDocumentSafely, type SafeEnhanceResult } from './enhance.js';
 import {
+  detectAndCorrectSemanticOrientation,
+  type SemanticOrientationResult,
+} from './orientation.js';
+import {
   detectAndWarpDocument,
   type DetectAndWarpOptions,
   type DetectAndWarpResult,
@@ -19,11 +23,14 @@ export interface ProcessDocumentPipelineOptions extends DetectAndWarpOptions {
   enableEnhancement?: boolean;
   /** Disable conservative curved-page dewarping. Default: true. */
   enableDewarp?: boolean;
+  /** Disable semantic 0/90/180/270 text-line orientation correction. Default: true. */
+  enableSemanticOrientation?: boolean;
 }
 
 export interface ProcessDocumentPipelineResult {
   status: QualityResultStatus;
   boundary: DetectAndWarpResult;
+  orientation: Omit<SemanticOrientationResult, 'output'> | null;
   dewarp: Omit<DewarpResult, 'output'> | null;
   enhancement: SafeEnhanceResult | null;
   /** Final selected RGBA image (or null when original untouched file should be reused). */
@@ -74,6 +81,7 @@ export function processDocumentPipeline(
     return {
       status,
       boundary,
+      orientation: null,
       dewarp: null,
       enhancement: null,
       finalImage: boundary.warped,
@@ -100,6 +108,7 @@ export function processDocumentPipeline(
       return {
         status: 'fallback_original',
         boundary,
+        orientation: null,
         dewarp: null,
         enhancement: null,
         finalImage: null,
@@ -125,6 +134,7 @@ export function processDocumentPipeline(
       return {
         status: 'enhanced_no_crop',
         boundary,
+        orientation: null,
         dewarp: null,
         enhancement,
         finalImage: enhancement.output,
@@ -143,6 +153,7 @@ export function processDocumentPipeline(
     return {
       status: enhancement.plan.isAlreadyGood ? 'already_good' : 'fallback_original',
       boundary,
+      orientation: null,
       dewarp: null,
       enhancement,
       finalImage: null,
@@ -159,12 +170,45 @@ export function processDocumentPipeline(
   }
 
   let preEnhance = boundary.warped ?? working;
+  let orientationMeta: Omit<SemanticOrientationResult, 'output'> | null = null;
+  let orientationLeaks = 0;
   let dewarpMeta: Omit<DewarpResult, 'output'> | null = null;
   let dewarpLeaks = 0;
 
-  // Conservative curved-page dewarping ONLY after clean perspective alignment (no double resample on flat pages).
+  // Semantic 0/90/180/270 orientation correction on cropped/rectified documents
+  // (EXIF alone does not catch upright-encoded photos containing a sideways card/document).
+  if (boundary.warped && options?.enableSemanticOrientation !== false) {
+    const orientRes = detectAndCorrectSemanticOrientation(cv, preEnhance);
+    orientationLeaks = orientRes.leakedHandles;
+    orientationMeta = {
+      applied: orientRes.applied,
+      rotationDeg: orientRes.rotationDeg,
+      axis: orientRes.axis,
+      rawAxisRatio: orientRes.rawAxisRatio,
+      smearAxisRatio: orientRes.smearAxisRatio,
+      uprightConfidence: orientRes.uprightConfidence,
+      orientationUncertain: orientRes.orientationUncertain,
+      reason: orientRes.reason,
+      durationMs: orientRes.durationMs,
+      leakedHandles: orientRes.leakedHandles,
+    };
+    if (orientRes.applied) {
+      preEnhance = orientRes.output;
+    }
+    if (orientRes.orientationUncertain) {
+      warnings.push({
+        code: 'ORIENTATION_UNVERIFIED',
+        severity: 'warning',
+        message: orientRes.applied
+          ? `Document appeared sideways and was rotated ${orientRes.rotationDeg}°; upright direction could not be fully guaranteed without OCR.`
+          : 'Document appears sideways, but upright direction could not be confirmed automatically without OCR.',
+      });
+    }
+  }
+
+  // Conservative curved-page dewarping ONLY after clean perspective alignment & orientation (no double resample on flat pages).
   if (boundary.warped && options?.enableDewarp !== false) {
-    const dewarpRes = maybeDewarpCurvedPage(cv, boundary.warped);
+    const dewarpRes = maybeDewarpCurvedPage(cv, preEnhance);
     dewarpLeaks = dewarpRes.leakedHandles;
     dewarpMeta = {
       applied: dewarpRes.applied,
@@ -188,12 +232,16 @@ export function processDocumentPipeline(
 
   const status = resolveQualityResultStatus({
     boundaryOutcome: boundary.outcome,
-    enhancementApplied: enhancement.enhancementApplied || (dewarpMeta?.applied ?? false),
+    enhancementApplied:
+      enhancement.enhancementApplied ||
+      (orientationMeta?.applied ?? false) ||
+      (dewarpMeta?.applied ?? false),
     isAlreadyGood: enhancement.plan.isAlreadyGood,
   });
 
   const modified =
     boundary.outcome === 'warped' ||
+    (orientationMeta?.applied ?? false) ||
     (dewarpMeta?.applied ?? false) ||
     enhancement.enhancementApplied;
   const finalImage = modified ? enhancement.output : null;
@@ -201,6 +249,7 @@ export function processDocumentPipeline(
   return {
     status,
     boundary,
+    orientation: orientationMeta,
     dewarp: dewarpMeta,
     enhancement,
     finalImage,
@@ -212,6 +261,10 @@ export function processDocumentPipeline(
       enhance: enhancement.durationMs,
       total: Number((performance.now() - tStart).toFixed(2)),
     },
-    leakedHandles: boundary.diagnostics.leakedHandles + dewarpLeaks + enhancement.leakedHandles,
+    leakedHandles:
+      boundary.diagnostics.leakedHandles +
+      orientationLeaks +
+      dewarpLeaks +
+      enhancement.leakedHandles,
   };
 }
