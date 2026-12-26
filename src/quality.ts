@@ -16,6 +16,10 @@ export interface QualityMetrics {
   backgroundLuminance: number;
   /** Heuristic local contrast score (0..1). */
   localContrastScore: number;
+  /** Document interior ink-to-paper dynamic range (`p85 - p05`). */
+  inkContrastDelta?: number;
+  /** Gate indicating whether aggressive-safe Scan Clean (white paper) profile is appropriate. */
+  isConfirmedWhitePaper?: boolean;
   /** Laplacian variance text-edge sharpness indicator. */
   sharpnessVariance: number;
   /** Percentage of pixels with luminance >= 252 (0..100). */
@@ -40,7 +44,10 @@ export interface QualityMetrics {
   isNoisy: boolean;
 }
 
+export type EnhancementProfile = 'none' | 'gentle-safe' | 'scan-clean';
+
 export interface EnhancementPlan {
+  profile: EnhancementProfile;
   applyIlluminationCorrection: boolean;
   illuminationBlendAlpha: number;
   applyClahe: boolean;
@@ -111,6 +118,16 @@ function luminanceAt(rgba: Uint8ClampedArray, idx4: number): number {
   return 0.299 * rgba[idx4]! + 0.587 * rgba[idx4 + 1]! + 0.114 * rgba[idx4 + 2]!;
 }
 
+export interface AssessQualityOptions {
+  /** Optional precomputed sharpness variance. */
+  providedSharpness?: number;
+  /**
+   * Optional fractional margin inset (e.g. 0.05 for cropped pages, 0.14 for uncropped fallback)
+   * so border edges or surrounding desk pixels do not pollute paper brightness/contrast/sharpness.
+   */
+  roiInsetRatio?: number;
+}
+
 /**
  * Fast, deterministic, pure-JS quality assessment (zero WASM allocation).
  * Scores are uncalibrated heuristics (not statistical probabilities).
@@ -119,15 +136,29 @@ export function assessImageQuality(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  providedSharpness?: number,
+  providedSharpnessOrOpts?: number | AssessQualityOptions,
 ): QualityMetrics {
   const pixelCount = width * height;
   if (pixelCount <= 0) {
     throw new Error(`Invalid image dimensions for quality assessment: ${width}x${height}`);
   }
 
+  const opts: AssessQualityOptions =
+    typeof providedSharpnessOrOpts === 'number'
+      ? { providedSharpness: providedSharpnessOrOpts }
+      : (providedSharpnessOrOpts ?? {});
+  const providedSharpness = opts.providedSharpness;
+  const inset = Math.max(0, Math.min(0.30, opts.roiInsetRatio ?? 0));
+  const x0 = Math.floor(width * inset);
+  const y0 = Math.floor(height * inset);
+  const x1 = Math.max(x0 + 4, Math.ceil(width * (1 - inset)));
+  const y1 = Math.max(y0 + 4, Math.ceil(height * (1 - inset)));
+  const roiW = Math.max(1, x1 - x0);
+  const roiH = Math.max(1, y1 - y0);
+  const roiArea = roiW * roiH;
+
   // Adaptive sampling keeps cost low on 2480 px images while preserving distribution accuracy.
-  const stride = Math.max(1, Math.floor(Math.sqrt(pixelCount / 65_000)));
+  const stride = Math.max(1, Math.floor(Math.sqrt(roiArea / 65_000)));
   const hist = new Uint32Array(256);
 
   // Coarse 4x4 grid for illumination evenness (resistant to text strokes via per-tile p80).
@@ -143,10 +174,10 @@ export function assessImageQuality(
   let sumSat = 0;
   let chromaticCount = 0;
 
-  for (let y = 0; y < height; y += stride) {
-    const gy = Math.min(grid - 1, Math.floor((y * grid) / height));
-    for (let x = 0; x < width; x += stride) {
-      const gx = Math.min(grid - 1, Math.floor((x * grid) / width));
+  for (let y = y0; y < y1; y += stride) {
+    const gy = Math.min(grid - 1, Math.floor(((y - y0) * grid) / roiH));
+    for (let x = x0; x < x1; x += stride) {
+      const gx = Math.min(grid - 1, Math.floor(((x - x0) * grid) / roiW));
       const idx = (y * width + x) * 4;
       const r = rgba[idx]!;
       const g = rgba[idx + 1]!;
@@ -188,12 +219,15 @@ export function assessImageQuality(
 
   const p10 = percentile(hist, sampleCount, 0.10);
   const p50 = percentile(hist, sampleCount, 0.50);
+  const p85 = percentile(hist, sampleCount, 0.85);
   const p90 = percentile(hist, sampleCount, 0.90);
   const p02 = percentile(hist, sampleCount, 0.02);
+  const p05 = percentile(hist, sampleCount, 0.05);
   const p98 = percentile(hist, sampleCount, 0.98);
   const meanBrightness = sampleCount > 0 ? sumLuma / sampleCount : 128;
   // Use p98 - p02 so sparse dark text (3-8% of page area) on white paper is not misread as zero contrast.
   const contrastSpread = p98 - p02;
+  const inkContrastDelta = p85 - p05;
 
   // Per-tile upper-quartile (p80) approximates local paper background beneath text/shadows.
   const tileBgs: number[] = [];
@@ -227,9 +261,13 @@ export function assessImageQuality(
   let lapSq = 0;
   let lapN = 0;
   const smoothDiffs: number[] = [];
-  const stepN = Math.max(1, Math.floor(Math.sqrt(pixelCount / 40_000)));
-  for (let y = stepN; y < height - stepN; y += stepN) {
-    for (let x = stepN; x < width - stepN; x += stepN) {
+  const stepN = Math.max(1, Math.floor(Math.sqrt(roiArea / 40_000)));
+  const sy0 = Math.max(stepN, y0);
+  const sy1 = Math.min(height - stepN, y1);
+  const sx0 = Math.max(stepN, x0);
+  const sx1 = Math.min(width - stepN, x1);
+  for (let y = sy0; y < sy1; y += stepN) {
+    for (let x = sx0; x < sx1; x += stepN) {
       const c = luminanceAt(rgba, (y * width + x) * 4);
       const l = luminanceAt(rgba, (y * width + (x - 1)) * 4);
       const r = luminanceAt(rgba, (y * width + (x + 1)) * 4);
@@ -265,6 +303,14 @@ export function assessImageQuality(
     backgroundLuminance >= DEFAULT_ENHANCE_THRESHOLDS.lightBgMinLuminance &&
     colorfulnessScore < DEFAULT_ENHANCE_THRESHOLDS.lightBgMaxColorfulness &&
     highlightClipPct < 75;
+  // Stronger gate for Scan Clean (Magic Color) profile: strictly neutral/white-paper documents
+  // (notebooks, printed A4, bills, forms) — excludes cream/coloured paper, certificates, IDs, and photos.
+  const isConfirmedWhitePaper =
+    backgroundLuminance >= 132 &&
+    colorfulnessScore < 0.20 &&
+    meanSaturation < 48 &&
+    highlightClipPct < 60 &&
+    p50 >= 115;
   const isBlurry = sharpnessVariance < DEFAULT_ENHANCE_THRESHOLDS.minSafeSharpnessVariance;
   const isOverexposedOrGlare =
     highlightClipPct > DEFAULT_ENHANCE_THRESHOLDS.maxSafeHighlightClipPct &&
@@ -283,6 +329,8 @@ export function assessImageQuality(
     unevenIllumination: Number(unevenIllumination.toFixed(4)),
     backgroundLuminance: Number(backgroundLuminance.toFixed(2)),
     localContrastScore: Number(localContrastScore.toFixed(4)),
+    inkContrastDelta,
+    isConfirmedWhitePaper,
     sharpnessVariance: Number(sharpnessVariance.toFixed(2)),
     highlightClipPct: Number(highlightClipPct.toFixed(2)),
     shadowClipPct: Number(shadowClipPct.toFixed(2)),
@@ -343,6 +391,7 @@ export function evaluateEnhancementPlan(metrics: QualityMetrics): EnhancementPla
 
   if (metrics.isBlurry) {
     return {
+      profile: 'none',
       applyIlluminationCorrection: false,
       illuminationBlendAlpha: 0,
       applyClahe: false,
@@ -357,6 +406,7 @@ export function evaluateEnhancementPlan(metrics: QualityMetrics): EnhancementPla
 
   if (metrics.isOverexposedOrGlare) {
     return {
+      profile: 'none',
       applyIlluminationCorrection: false,
       illuminationBlendAlpha: 0,
       applyClahe: false,
@@ -414,7 +464,30 @@ export function evaluateEnhancementPlan(metrics: QualityMetrics): EnhancementPla
   const anyAction = applyIlluminationCorrection || applyClahe || applyMildSharpen;
   const isAlreadyGood = !anyAction && !metrics.isNoisy && metrics.contrastSpread >= 95 && metrics.shadowClipPct < 15;
 
+  // Choose Scan Clean (colour-preserving Magic Color) ONLY when paper is confirmed neutral white
+  // AND genuinely needs background cleaning or ink contrast boost. Coloured documents, certificates,
+  // laminated IDs, security patterns, and already-clean scans stay untouched or on `gentle-safe`.
+  const inkDelta = metrics.inkContrastDelta ?? metrics.contrastSpread;
+  const needsScanClean =
+    metrics.isConfirmedWhitePaper === true &&
+    !isAlreadyGood &&
+    !metrics.isNoisy &&
+    (metrics.backgroundLuminance < 228 ||
+      metrics.unevenIllumination >= 0.095 ||
+      inkDelta < 115);
+
+  const profile: EnhancementProfile = !anyAction
+    ? 'none'
+    : needsScanClean
+      ? 'scan-clean'
+      : 'gentle-safe';
+
+  if (profile === 'scan-clean') {
+    reasons.push('scan-clean-white-paper');
+  }
+
   return {
+    profile,
     applyIlluminationCorrection,
     illuminationBlendAlpha: Number(illuminationBlendAlpha.toFixed(2)),
     applyClahe,
@@ -440,6 +513,7 @@ export function checkEnhancementQualityGuards(
   afterH: number,
   beforeMetrics: QualityMetrics,
   afterMetrics: QualityMetrics,
+  options?: { profile?: EnhancementProfile },
 ): EnhancementGuardResult {
   const t = DEFAULT_ENHANCE_THRESHOLDS;
   const violations: EnhancementGuardViolation[] = [];
@@ -484,8 +558,13 @@ export function checkEnhancementQualityGuards(
     });
   }
 
-  // 4. Noise amplification guard
-  if (afterMetrics.noiseEstimate > beforeMetrics.noiseEstimate * t.maxNoiseRatio + t.maxNoiseSlack) {
+  // Allow higher noise headroom ONLY when Scan Clean intentionally stretched dim paper ink;
+  // check edge/stroke preservation strictly on all profiles.
+  const maxAllowedNoise =
+    options?.profile === 'scan-clean'
+      ? Math.max(t.maxNoiseRatio * 1.45, 2.5) * beforeMetrics.noiseEstimate + t.maxNoiseSlack + 2.5
+      : beforeMetrics.noiseEstimate * t.maxNoiseRatio + t.maxNoiseSlack;
+  if (afterMetrics.noiseEstimate > maxAllowedNoise) {
     violations.push({
       code: 'NOISE_AMPLIFICATION',
       message: `Noise estimate rose from ${beforeMetrics.noiseEstimate} to ${afterMetrics.noiseEstimate}.`,
@@ -511,6 +590,14 @@ export function checkEnhancementQualityGuards(
   }
 
   // 6. Color shift, faint-stroke retention, and sharpening halo scan (strided).
+  // For `scan-clean`, allow slightly more relative halo transition when lifting faint dark ink
+  // against newly cleaned white paper, while keeping strict faint-stroke retention & colour checks.
+  const effectiveHaloLimit =
+    options?.profile === 'scan-clean' ? Math.max(t.maxHaloIncreasePct, 14.0) : t.maxHaloIncreasePct;
+  const effectiveMeanChroma =
+    options?.profile === 'scan-clean' ? Math.max(t.maxMeanChromaDelta, 12.0) : t.maxMeanChromaDelta;
+  const effectiveP99Chroma =
+    options?.profile === 'scan-clean' ? Math.max(t.maxP99ChromaDelta, 34.0) : t.maxP99ChromaDelta;
   const pixelCount = beforeW * beforeH;
   const stride = Math.max(1, Math.floor(Math.sqrt(pixelCount / 50_000)));
   const chromaDeltas: number[] = [];
@@ -592,7 +679,7 @@ export function checkEnhancementQualityGuards(
   const faintStrokeRetentionPct = faintCount >= 20 ? (faintRetained / faintCount) * 100 : 100;
   const haloIncreasePct = haloTotal > 0 ? ((haloAfter - haloBefore) / haloTotal) * 100 : 0;
 
-  if (chromaDeltaMean > t.maxMeanChromaDelta || chromaDeltaP99 > t.maxP99ChromaDelta) {
+  if (chromaDeltaMean > effectiveMeanChroma || chromaDeltaP99 > effectiveP99Chroma) {
     violations.push({
       code: 'COLOUR_SHIFT',
       message: `Colour shift exceeded safe limit (mean=${chromaDeltaMean.toFixed(1)}, p99=${chromaDeltaP99.toFixed(1)}).`,
@@ -610,7 +697,7 @@ export function checkEnhancementQualityGuards(
     });
   }
 
-  if (haloIncreasePct > t.maxHaloIncreasePct) {
+  if (haloIncreasePct > effectiveHaloLimit) {
     violations.push({
       code: 'EXCESSIVE_HALOS',
       message: `Extreme edge transitions increased by ${haloIncreasePct.toFixed(2)}%.`,

@@ -86,7 +86,10 @@ export function processDocumentPipeline(
 
   // Decoupled full-frame enhancement when cropping was skipped/rejected safely.
   if (boundary.outcome === 'fallback_original') {
-    const preMetrics = assessImageQuality(working.rgba, working.width, working.height);
+    // Inset stats by 14% on uncropped photos so surrounding desk/table texture doesn't pollute paper metrics.
+    const preMetrics = assessImageQuality(working.rgba, working.width, working.height, {
+      roiInsetRatio: 0.14,
+    });
     const eligibility = isEligibleForFullFrameEnhancement(preMetrics);
     if (!eligibility.eligible) {
       return {
@@ -108,6 +111,7 @@ export function processDocumentPipeline(
 
     const enhancement = enhanceDocumentSafely(cv, working, {
       retainCandidate: options?.retainCandidate,
+      roiInsetRatio: 0.14,
     });
     warnings.push(...enhancement.warnings);
 
@@ -149,6 +153,7 @@ export function processDocumentPipeline(
   const preEnhance = boundary.warped ?? working;
   const enhancement = enhanceDocumentSafely(cv, preEnhance, {
     retainCandidate: options?.retainCandidate,
+    roiInsetRatio: boundary.warped ? 0.05 : 0.04,
   });
   warnings.push(...enhancement.warnings);
 

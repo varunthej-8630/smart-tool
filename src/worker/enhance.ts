@@ -56,28 +56,163 @@ function buildIlluminationMap(cv: any, lChan: any, scope: ReturnType<typeof crea
   return illumFull;
 }
 
+export interface SafeEnhanceOptions {
+  precomputedSharpness?: number;
+  retainCandidate?: boolean;
+  /** Margin inset ratio for paper-interior quality stats (0.05 cropped, 0.14 uncropped fallback). */
+  roiInsetRatio?: number;
+}
+
+/**
+ * Computes a colour-preserving Scan Clean ("Magic Color") luminance image:
+ * 1. Local illumination division lifts shadowed / dim grey paper smoothly toward clean paper white (~248).
+ * 2. Adaptive ink-darkening tone curve deepens faint blue/black pen & pencil strokes while keeping
+ *    a smooth paper shoulder (capped at ~248, never crushing watermarks/faint strokes to 255).
+ * 3. Smooths only confirmed blank near-paper pixels (`r >= 0.96`) so WhatsApp JPEG blotches and
+ *    paper grain clean up without touching a single character or ruled line.
+ * 4. Untouched CIE LAB `a`/`b` channels preserve red rulings, blue ink, stamps, and signatures.
+ */
+function applyScanCleanLuminance(
+  cv: any,
+  lCurr: any,
+  illum: any,
+  width: number,
+  height: number,
+  roiInsetRatio: number,
+  noiseEstimate: number,
+  scope: ReturnType<typeof createMatScope>,
+): any {
+  const lData = lCurr.data as Uint8Array;
+  const iData = illum.data as Uint8Array;
+  const n = lData.length;
+
+  // Step 1: Relative paper reflectance ratio (0..255 scaled around 230 = pure paper).
+  const ratioU8 = new Uint8Array(n);
+  const targetRef = 230;
+  for (let i = 0; i < n; i++) {
+    const bg = Math.max(45, iData[i]!);
+    const val = (lData[i]! / bg) * targetRef;
+    ratioU8[i] = val <= 0 ? 0 : val >= 255 ? 255 : Math.round(val);
+  }
+
+  // Measure normalized interior histogram (ignores desk/dark cropped seam).
+  const x0 = Math.floor(width * roiInsetRatio);
+  const y0 = Math.floor(height * roiInsetRatio);
+  const x1 = Math.max(x0 + 4, Math.ceil(width * (1 - roiInsetRatio)));
+  const y1 = Math.max(y0 + 4, Math.ceil(height * (1 - roiInsetRatio)));
+  const hist = new Uint32Array(256);
+  const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 50_000)));
+  let total = 0;
+  for (let y = y0; y < y1; y += step) {
+    const rowOff = y * width;
+    for (let x = x0; x < x1; x += step) {
+      hist[ratioU8[rowOff + x]!]!++;
+      total++;
+    }
+  }
+  const pct = (p: number): number => {
+    if (total === 0) return 128;
+    const target = total * p;
+    let acc = 0;
+    for (let i = 0; i < 256; i++) {
+      acc += hist[i]!;
+      if (acc >= target) return i;
+    }
+    return 255;
+  };
+
+  const p01 = pct(0.01);
+  const p05 = pct(0.05);
+  const p50 = pct(0.50);
+  const p78 = pct(0.78);
+  const paperSpread = Math.max(18, p78 - p01);
+
+  // Adaptive white shoulder: slightly lower only when paper is very clean & uniform;
+  // strictly keep faint strokes (anything > ~6% darker than local paper) well below white.
+  const whitePoint = Math.max(208, Math.min(228, p78 - 2));
+  // Smooth paper floor: target crisp white `248` (below 252 highlight-clipping threshold!).
+  const targetPaperWhite = 248;
+
+  // Dynamic black/ink stretch floor (never crushes text to 0 — keeps anti-aliased strokes printable).
+  // When handwriting is very faint (e.g. `real-notebook.jpg`: p01~154, p78~230, spread~76),
+  // map the ink range firmly downward so faint pen turns dark & clear!
+  const isFaintInk = paperSpread < 115 && p05 > 130;
+  const inkBlackAnchor = isFaintInk ? Math.max(95, p01 - 12) : Math.max(40, p01 - 6);
+  const inkOutputFloor = isFaintInk ? 26 : 16;
+  const gamma = isFaintInk ? 1.55 : 1.25;
+
+  // Build smooth continuous 256-entry LUT (zero harsh binary thresholding!).
+  const lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    if (v >= whitePoint) {
+      // Smooth ease from 243..248 for clean white paper (preserves subtle gradients/watermarks).
+      const t = Math.min(1, (v - whitePoint) / Math.max(1, 255 - whitePoint));
+      lut[v] = Math.round(244 + t * (targetPaperWhite - 244));
+    } else if (v <= inkBlackAnchor) {
+      // Compress dark strokes gently toward crisp print-black floor (no blocky clipping).
+      const t = Math.max(0, v / Math.max(1, inkBlackAnchor));
+      lut[v] = Math.round(inkOutputFloor * (0.45 + 0.55 * t));
+    } else {
+      // Active midtone / faint-ink curve: smooth power curve darkens handwriting & ruled lines
+      // while easing cleanly into white paper.
+      const u = (v - inkBlackAnchor) / Math.max(1, whitePoint - inkBlackAnchor);
+      const curved = Math.pow(u, gamma);
+      // Slight gentle boost for near-paper background transitions (u > 0.80) so smudges fade out.
+      const shoulder = u > 0.80 ? Math.pow((u - 0.80) / 0.20, 2) * 0.14 : 0;
+      const out = Math.min(1, curved + shoulder * (1 - curved));
+      lut[v] = Math.round(inkOutputFloor + out * (244 - inkOutputFloor));
+    }
+  }
+
+  // Lightly smooth confirmed near-paper background ONLY (keeps ink edges razor-sharp!).
+  const ratioMat = scope.track(cv.matFromArray(height, width, cv.CV_8UC1, ratioU8));
+  const bgSmooth = scope.track(new cv.Mat());
+  const smoothR = noiseEstimate > 2.5 ? 5 : 3;
+  cv.GaussianBlur(ratioMat, bgSmooth, new cv.Size(smoothR, smoothR), 0);
+  const bgData = bgSmooth.data as Uint8Array;
+
+  const outL = new Uint8Array(n);
+  const cleanPaperGate = Math.max(204, Math.min(224, p50 - 6, whitePoint - 4));
+  for (let i = 0; i < n; i++) {
+    const r = ratioU8[i]!;
+    const mapped = lut[r]!;
+    if (r >= cleanPaperGate) {
+      // Blend toward smoothed background on confirmed empty paper to remove JPEG blotches/grain.
+      const sm = lut[bgData[i]!]!;
+      outL[i] = Math.round(mapped * 0.35 + sm * 0.65);
+    } else {
+      outL[i] = mapped;
+    }
+  }
+
+  return scope.track(cv.matFromArray(height, width, cv.CV_8UC1, outL));
+}
+
 /**
  * Performs conservative, non-destructive CIE LAB `L`-channel enhancement inside OpenCV,
  * leaving `a` and `b` color channels strictly untouched.
  *
- * Every enhancement is validated against 9 quality guards; if any guard fails, the
+ * Automatically chooses between:
+ * - `scan-clean` (colour-preserving Magic Color for confirmed white/light-neutral documents)
+ * - `gentle-safe` (conservative LAB-L lift for coloured documents, certificates, IDs, photos)
+ *
+ * Every enhancement is validated against quality guards; if any guard fails, the
  * candidate is rejected and the exact pre-enhancement buffer is returned.
  */
 export function enhanceDocumentSafely(
   cv: any,
   input: { width: number; height: number; rgba: Uint8ClampedArray },
-  options?: { precomputedSharpness?: number; retainCandidate?: boolean },
+  options?: SafeEnhanceOptions,
 ): SafeEnhanceResult {
   const t0 = performance.now();
   const warnings: SmartToolsWarning[] = [];
   const appliedSteps: string[] = [];
+  const roiInsetRatio = options?.roiInsetRatio ?? 0.04;
 
-  const metricsBefore = assessImageQuality(
-    input.rgba,
-    input.width,
-    input.height,
-    options?.precomputedSharpness,
-  );
+  const metricsBefore = assessImageQuality(input.rgba, input.width, input.height, {
+    providedSharpness: options?.precomputedSharpness,
+    roiInsetRatio,
+  });
   const plan = evaluateEnhancementPlan(metricsBefore);
 
   if (!plan.applyIlluminationCorrection && !plan.applyClahe && !plan.applyMildSharpen) {
@@ -128,8 +263,21 @@ export function enhanceDocumentSafely(
     const aOrig = scope.track(channels.get(1));
     const bOrig = scope.track(channels.get(2));
 
-    // Step 1: Conservative low-frequency illumination normalization (only gated for light paper)
-    if (plan.applyIlluminationCorrection) {
+    // Step 1: Automatic profile-based illumination normalization & paper cleaning
+    if (plan.profile === 'scan-clean') {
+      const illum = buildIlluminationMap(cv, lCurr, scope);
+      lCurr = applyScanCleanLuminance(
+        cv,
+        lCurr,
+        illum,
+        input.width,
+        input.height,
+        roiInsetRatio,
+        metricsBefore.noiseEstimate,
+        scope,
+      );
+      appliedSteps.push('scan-clean-magic-color');
+    } else if (plan.applyIlluminationCorrection) {
       const illum = buildIlluminationMap(cv, lCurr, scope);
       const targetBg = Math.min(242, Math.max(216, metricsBefore.p90));
       const lData = lCurr.data as Uint8Array;
@@ -152,8 +300,8 @@ export function enhanceDocumentSafely(
       appliedSteps.push('illumination-correction');
     }
 
-    // Step 2: Conditional gentle CLAHE (blended with pre-CLAHE luminance)
-    if (plan.applyClahe) {
+    // Step 2: Conditional gentle CLAHE (skip on scan-clean, which already stretched ink cleanly)
+    if (plan.profile !== 'scan-clean' && plan.applyClahe) {
       const clahe = scope.track(new cv.CLAHE(1.4, new cv.Size(8, 8)));
       const lClahe = scope.track(new cv.Mat());
       clahe.apply(lCurr, lClahe);
@@ -163,12 +311,16 @@ export function enhanceDocumentSafely(
       appliedSteps.push('gentle-clahe');
     }
 
-    // Step 3: Conditional mild unsharp mask
-    if (plan.applyMildSharpen) {
+    // Step 3: Conditional noise-aware unsharp mask
+    const shouldSharpen =
+      plan.applyMildSharpen ||
+      (plan.profile === 'scan-clean' && metricsBefore.noiseEstimate <= 5.5);
+    if (shouldSharpen) {
+      const amount = plan.profile === 'scan-clean' ? 0.30 : plan.sharpenAmount;
       const blurred = scope.track(new cv.Mat());
       cv.GaussianBlur(lCurr, blurred, new cv.Size(0, 0), 1.0);
       const sharpened = scope.track(new cv.Mat());
-      cv.addWeighted(lCurr, 1 + plan.sharpenAmount, blurred, -plan.sharpenAmount, 0, sharpened);
+      cv.addWeighted(lCurr, 1 + amount, blurred, -amount, 0, sharpened);
       lCurr = sharpened;
       appliedSteps.push('mild-sharpen');
     }
@@ -192,7 +344,9 @@ export function enhanceDocumentSafely(
   }
   const leakedHandles = scope.count;
 
-  const metricsAfterCandidate = assessImageQuality(candidateRgba!, input.width, input.height);
+  const metricsAfterCandidate = assessImageQuality(candidateRgba!, input.width, input.height, {
+    roiInsetRatio,
+  });
   const guardResult = checkEnhancementQualityGuards(
     input.rgba,
     input.width,
@@ -202,6 +356,7 @@ export function enhanceDocumentSafely(
     input.height,
     metricsBefore,
     metricsAfterCandidate,
+    { profile: plan.profile },
   );
 
   if (!guardResult.passed) {
