@@ -186,6 +186,24 @@ export interface ConfidenceReport {
   enhancementApplied: boolean;
 }
 
+export interface PdfMetadataSummary {
+  pdfBytes: number;
+  imageBytes: number;
+  compressionMethod: 'jpeg' | 'png' | 'passthrough-jpeg' | 'passthrough-png';
+  jpegQualityUsed: number | null;
+  exceededSoftTarget: boolean;
+  paperSizeLabel: string;
+  orientation: 'portrait' | 'landscape';
+  pageWidthPt: number;
+  pageHeightPt: number;
+  marginPt: number;
+  placedWidthPt: number;
+  placedHeightPt: number;
+  effectiveDpiX: number;
+  effectiveDpiY: number;
+  upscalingPrevented: boolean;
+}
+
 export interface ImproveResult {
   status: QualityResultStatus;
   /** Always preserved reference to the untouched caller-supplied File or Blob. */
@@ -196,6 +214,7 @@ export interface ImproveResult {
   previewHeight: number;
   pdfBlob: Blob | null;
   pdfPageCount: number;
+  pdfMeta: PdfMetadataSummary | null;
   detectedQuad: NormalizedPoint[] | null;
   confidence: ConfidenceReport;
   warnings: SmartToolsWarning[];

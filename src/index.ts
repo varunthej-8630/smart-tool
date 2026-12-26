@@ -75,6 +75,13 @@ export {
 } from './image-prep.js';
 
 export {
+  createSmartToolsEngine,
+  DEFAULT_ENGINE_TIMEOUT_MS,
+  DEFAULT_IDLE_TERMINATE_MS,
+  type SmartToolsEngine,
+} from './engine.js';
+
+export {
   isSmartToolsError,
   SmartToolsError,
   type ConfidenceReport,
@@ -85,6 +92,7 @@ export {
   type ImproveOptions,
   type ImproveResult,
   type NormalizedPoint,
+  type PdfMetadataSummary,
   type PdfOptions,
   type PdfPageMode,
   type PreparedImageBuffer,

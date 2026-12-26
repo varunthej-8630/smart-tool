@@ -1,8 +1,8 @@
 {
   "name": "@printhub/smart-tools",
-  "version": "0.1.0-m4.0",
+  "version": "0.1.0-m5.0",
   "private": true,
-  "description": "Local, privacy-first automatic document improvement toolkit for PrintHub (Milestone 4: safe enhancement and quality guards).",
+  "description": "Local, privacy-first automatic document improvement toolkit for PrintHub (Milestone 5: PDF generation and complete engine lifecycle).",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -19,6 +19,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./pdf": {
+      "types": "./dist/pdf/index.d.ts",
+      "import": "./dist/pdf/index.js",
+      "require": "./dist/pdf/index.cjs"
     }
   },
   "types": "./dist/index.d.ts",
@@ -35,18 +40,24 @@
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:m2": "node scripts/verify-m2-browser.mjs",
     "verify:m3": "node scripts/verify-m3-browser.mjs",
-    "verify:m4": "node scripts/verify-m4-browser.mjs"
+    "verify:m4": "node scripts/verify-m4-browser.mjs",
+    "verify:m4.1": "node scripts/verify-m4-1-safety.mjs",
+    "verify:m5": "node scripts/verify-m5-browser.mjs"
   },
   "devDependencies": {
     "@techstark/opencv-js": "4.12.0-release.1",
     "@zxing/library": "0.23.0",
     "jsbarcode": "3.12.3",
     "jsqr": "1.4.0",
+    "pdfjs-dist": "6.5.438",
     "playwright-core": "1.66.1",
     "qrcode": "1.5.4",
     "tsup": "9.0.0",
     "typescript": "5.9.3",
     "vite": "8.4.6",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
   }
 }

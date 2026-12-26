@@ -2,7 +2,13 @@
 
 This package distributes or depends on the following open-source software:
 
-## OpenCV.js (`@techstark/opencv-js`)
+## Runtime Dependencies
+### `pdf-lib`
+- Version: `1.17.1`
+- License: **MIT License**
+- Purpose: Client-side, print-ready PDF generation (exposed via lazy-loaded `./pdf` subpath export).
+
+## Self-Hosted OpenCV.js (`@techstark/opencv-js`)
 - Version: `4.12.0-release.1`
 - License: **Apache License 2.0**
 - Source: https://github.com/TechStark/opencv-js / https://opencv.org/
@@ -22,8 +28,9 @@ Unmodified `@techstark/opencv-js@4.12.0-release.1` uses dynamic JavaScript code 
 Original and patched SHA-256 digests and byte counts are recorded in `assets/manifest.json`.
 
 ## Development / Test-Only Dependencies (Not Bundled Into Runtime `dist/` or `assets/`)
-- `jsqr@1.4.0` — **Apache License 2.0** (QR code decode verification in M4 automated tests)
-- `qrcode@1.5.4` — **MIT License** (synthetic QR code fixture generation in M4 tests)
-- `@zxing/library@0.23.0` — **Apache License 2.0** (Code128 barcode decode verification in M4 tests)
-- `jsbarcode@3.12.3` — **MIT License** (synthetic Code128 barcode fixture generation in M4 tests)
+- `jsqr@1.4.0` — **Apache License 2.0** (QR code decode verification in tests)
+- `qrcode@1.5.4` — **MIT License** (synthetic QR code fixture generation in tests)
+- `@zxing/library@0.23.0` — **Apache License 2.0** (Code128 barcode decode verification in tests)
+- `jsbarcode@3.12.3` — **MIT License** (synthetic Code128 barcode fixture generation in tests)
+- `pdfjs-dist@6.5.438` — **Apache License 2.0** (independent PDF parsing & rendering verification in M5 tests)
 - `typescript`, `tsup`, `vite`, `vitest`, `playwright-core` — build and test tooling only.
