@@ -19,22 +19,26 @@ Local, privacy-first, one-click document improvement package for PrintHub.
 
 ### React Customer Portal (before submission)
 ```tsx
-import { useMemo } from 'react';
-import { createSmartToolsEngine } from '@printhub/smart-tools';
+import { useEffect, useState } from 'react';
+import { createSmartToolsEngine, type SmartToolsEngine } from '@printhub/smart-tools';
 import { DocumentImprover } from '@printhub/smart-tools/react';
 import '@printhub/smart-tools/react/styles.css';
 
 export function OrderPreviewStep({ file, paperSize, onSelectFile }) {
-  const engine = useMemo(
-    () =>
-      createSmartToolsEngine({
-        assets: {
-          opencvJsUrl: '/smart-tools/opencv.js',
-          workerUrl: '/smart-tools/geometry.worker.js',
-        },
-      }),
-    [],
-  );
+  // React 18/19 StrictMode-safe lifecycle: create & dispose inside useEffect
+  const [engine, setEngine] = useState<SmartToolsEngine | null>(null);
+  useEffect(() => {
+    const instance = createSmartToolsEngine({
+      assets: {
+        opencvJsUrl: '/smart-tools/opencv.js',
+        workerUrl: '/smart-tools/geometry.worker.js',
+      },
+    });
+    setEngine(instance);
+    return () => instance.dispose();
+  }, []);
+
+  if (!engine) return null;
 
   return (
     <DocumentImprover

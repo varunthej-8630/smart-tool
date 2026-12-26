@@ -3,6 +3,7 @@ import {
   createSmartToolsEngine,
   detectRuntimeCapabilities,
   type ImproveResult,
+  type SmartToolsEngine,
 } from '../../src/index.js';
 import { DocumentImprover } from '../../src/react/index.js';
 
@@ -34,18 +35,10 @@ export function App(): React.ReactElement {
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Single shared lazy engine instance; zero OpenCV load until Improve Document is clicked.
-  const engine = useMemo(
-    () =>
-      createSmartToolsEngine({
-        assets: {
-          opencvJsUrl: './smart-tools/opencv.js',
-          workerUrl: './smart-tools/geometry.worker.js',
-        },
-        idleTerminateMs: 60_000,
-      }),
-    [],
-  );
+  // React 18/19 StrictMode-safe lazy engine lifecycle:
+  // Creates the lightweight handle inside useEffect so StrictMode's simulated unmount/remount
+  // never leaves a permanently disposed `useMemo` singleton. Zero OpenCV load until button click.
+  const [engine, setEngine] = useState<SmartToolsEngine | null>(null);
 
   const capabilities = useMemo(() => detectRuntimeCapabilities(), []);
 
@@ -54,10 +47,18 @@ export function App(): React.ReactElement {
   }, [theme]);
 
   useEffect(() => {
+    const instance = createSmartToolsEngine({
+      assets: {
+        opencvJsUrl: './smart-tools/opencv.js',
+        workerUrl: './smart-tools/geometry.worker.js',
+      },
+      idleTerminateMs: 60_000,
+    });
+    setEngine(instance);
     return () => {
-      engine.dispose();
+      instance.dispose();
     };
-  }, [engine]);
+  }, []);
 
   useEffect(() => {
     if (accepted?.result?.pdfBlob) {
@@ -200,7 +201,7 @@ export function App(): React.ReactElement {
               </button>
             </div>
 
-            {!accepted ? (
+            {!accepted && engine ? (
               <DocumentImprover
                 file={selectedFile}
                 engine={engine}
@@ -214,7 +215,7 @@ export function App(): React.ReactElement {
                   setAccepted({ choice: 'original', result: res, file: selectedFile });
                 }}
               />
-            ) : (
+            ) : !accepted ? null : (
               <div className="demo-accepted-card" role="status" aria-live="polite">
                 <strong>
                   {accepted.choice === 'improved'
