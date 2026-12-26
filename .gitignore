@@ -1,0 +1,13 @@
+node_modules/
+dist/
+demo/dist/
+assets/
+.cache/
+.tmp/
+.npmrc
+*.tgz
+.DS_Store
+Thumbs.db
+*.log
+.env*
+coverage/
