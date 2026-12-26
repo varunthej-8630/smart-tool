@@ -1,8 +1,8 @@
 {
   "name": "@printhub/smart-tools",
-  "version": "0.1.0-m1.0",
+  "version": "0.1.0-m2.0",
   "private": true,
-  "description": "Local, privacy-first automatic document improvement toolkit for PrintHub (Milestone 1 compatibility spike).",
+  "description": "Local, privacy-first automatic document improvement toolkit for PrintHub (Milestone 2: validation, orientation, image preparation, types).",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -32,7 +32,8 @@
     "demo:build": "npm run build && vite build --config demo/vite.config.ts",
     "demo:preview": "vite preview --config demo/vite.config.ts --strictPort --port 4173",
     "test": "vitest run",
-    "verify:browser": "node scripts/verify-browser.mjs"
+    "verify:browser": "node scripts/verify-browser.mjs",
+    "verify:m2": "node scripts/verify-m2-browser.mjs"
   },
   "devDependencies": {
     "@techstark/opencv-js": "4.12.0-release.1",
