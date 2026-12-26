@@ -1,38 +1,83 @@
-# `@printhub/smart-tools` (Milestone 1 Baseline)
+# `@printhub/smart-tools`
 
-Independent, privacy-first, local document-improvement package for PrintHub.  
-**No external APIs, no CDN requests, no backend/database, no `'unsafe-eval'`, no `data:` required in `connect-src`.**
+Local, privacy-first, one-click document improvement package for PrintHub.  
+**No paid AI APIs, no CDN/external transmission, no backend/database, no manual editing UI, no `'unsafe-eval'`.**
 
 ## Target Compatibility
 - **iOS Safari 16.4+** (`OffscreenCanvas` 2D + `convertToBlob()` + CSP `'wasm-unsafe-eval'`)
 - **Android Chrome** (108+)
 - **Electron 22** (Chromium 108 renderer; zero Node.js runtime APIs)
-- Older or unsupported devices fail runtime capability detection cleanly via `detectRuntimeCapabilities()` and continue using the ordinary PrintHub workflow.
+- Unsupported devices retain the ordinary PrintHub workflow via `detectRuntimeCapabilities()`.
 
-## OpenCV.js Asset Format & Strict CSP
-- Pinned source package: `@techstark/opencv-js@4.12.0-release.1` (**Apache 2.0**)
-- **Actual distribution format:** single self-contained `opencv.js` with **inline base64-encoded WebAssembly** (`data:application/octet-stream;base64,...`). There is **no separate `.wasm` file**.
-- Sizes & SHA-256 checksums are generated and recorded in `assets/manifest.json` during `npm run assets:copy`.
-- **Strict CSP patch (5 exact-match replacements):** `scripts/copy-opencv-assets.mjs` replaces four Emscripten embind dynamic-code-gen helpers with closures and skips `fetch()` on the embedded `data:` WASM URI in `getBinaryPromise()`. See `THIRD_PARTY_NOTICES.md` for the Apache 2.0 §4(b) modification notice.
-- Required CSP header (no `'unsafe-eval'`, no `data:` in `connect-src`):
-  ```http
-  default-src 'self';
-  script-src 'self' 'wasm-unsafe-eval';
-  worker-src 'self' blob:;
-  connect-src 'self';
-  ```
+## Package Exports
+- `@printhub/smart-tools` — engine (`createSmartToolsEngine`), validation, EXIF `1–8`, geometry, quality assessment, capabilities, TypeScript types.
+- `@printhub/smart-tools/pdf` — lazy `pdf-lib` PDF layout & builder (`buildPrintReadyPdf`, `computePdfPageLayout`).
+- `@printhub/smart-tools/react` — reusable `<DocumentImprover />` component & `useDocumentImprover()` hook.
+- `@printhub/smart-tools/react/styles.css` — external CSP-safe stylesheet (`style-src 'self'`).
 
-## Scripts (Node 22 LTS target; currently developed on Node 24)
-```bash
-npm run assets:copy     # Extracts & CSP-patches self-hosted assets/opencv.js + manifest
-npm run typecheck       # tsc --noEmit
-npm run build           # Copies assets + builds ESM/CJS/.d.ts targeting chrome108, safari16.4
-npm test                # Vitest unit tests
-npm run demo:build      # Builds standalone Vite demo + copies self-hosted assets/ -> demo/dist/smart-tools/
-npm run verify:browser  # Headless Chrome strict-CSP & lazy-load verification (uses local Chrome)
+## Integration Contract
+
+### React Customer Portal (before submission)
+```tsx
+import { useMemo } from 'react';
+import { createSmartToolsEngine } from '@printhub/smart-tools';
+import { DocumentImprover } from '@printhub/smart-tools/react';
+import '@printhub/smart-tools/react/styles.css';
+
+export function OrderPreviewStep({ file, paperSize, onSelectFile }) {
+  const engine = useMemo(
+    () =>
+      createSmartToolsEngine({
+        assets: {
+          opencvJsUrl: '/smart-tools/opencv.js',
+          workerUrl: '/smart-tools/geometry.worker.js',
+        },
+      }),
+    [],
+  );
+
+  return (
+    <DocumentImprover
+      file={file}
+      engine={engine}
+      paperSize={paperSize} // Host-selected paper size takes precedence over A4 default
+      onAccept={(result) => {
+        // Host retains full control over upload, pricing, consent & print submission.
+        // Original file is never overwritten.
+        onSelectFile(result.pdfBlob ?? result.previewBlob, result);
+      }}
+      onKeepOriginal={(originalFile) => {
+        onSelectFile(originalFile);
+      }}
+    />
+  );
+}
 ```
 
-## Unresolved Host Integration Items
-1. **Electron 22 renderer protocol:** PrintHub desktop source is not present in this workspace. Confirm whether the renderer uses a custom protocol (`app://`), localhost, or `file://`, and verify CSP injection via `webRequest.onHeadersReceived` without disabling web security or enabling Node integration. Do not assume `fetch('file://...')` works.
-2. **Physical mobile testing:** iOS Safari 16.4+ and Android Chrome testing on physical hardware remain pending.
-3. **Node 22 LTS verification:** Local dev environment runs Node `v24.18.0`; release CI should also verify builds on Node 22 LTS.
+### Electron 22 Shop-Owner Desktop App (before printing)
+- Copy `assets/opencv.js` and `dist/geometry.worker.js` into the renderer's self-hosted static directory (e.g. `smart-tools/`).
+- Do **not** change existing renderer protocol or disable web security; renderer protocol (`file://` vs custom `app://`) remains an explicit host integration check before production roll-out.
+- Apply strict CSP via `session.defaultSession.webRequest.onHeadersReceived`:
+  ```http
+  default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:;
+  ```
+- **Authorization:** `<DocumentImprover />` never reads storage, submits uploads, modifies orders, or prints automatically. Existing PrintHub document-access and replacement authorization remain strictly with the host.
+
+## Local Demo & Verification Commands
+```bash
+npm run demo:dev        # Start standalone PrintHub Smart Document Enhance demo on localhost
+npm run build           # Build ESM/CJS/.d.ts + classic worker + CSP-safe OpenCV asset + CSS
+npm run typecheck       # tsc --noEmit
+npm test                # Vitest unit suite
+npm run demo:build      # Production build of standalone demo
+npm run verify:browser  # M1 strict-CSP OpenCV worker spike
+npm run verify:m2       # M2 EXIF 1-8 pixel-orientation & image prep
+npm run verify:m3       # M3 boundary detection & manual EXIF fallback
+npm run verify:m4       # M4 safe enhancement & QR/barcode verification
+npm run verify:m4.1     # M4.1 internal-box cropping safety suite
+npm run verify:m5       # M5 independent pdfjs-dist PDF & lifecycle verification
+npm run verify:m6       # M6 full UI, mobile 320/360/390, 12MP PDF QR/Code128 verification
+```
+
+## Licensing & CSP Patch
+See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for Apache 2.0 §4(b) OpenCV modification notices (`scripts/copy-opencv-assets.mjs`), `pdf-lib` (MIT), and dev-only test dependencies.

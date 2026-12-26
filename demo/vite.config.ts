@@ -1,28 +1,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const root = path.resolve(import.meta.dirname, '..');
 const assetsDir = path.join(root, 'assets');
+const distWorker = path.join(root, 'dist', 'geometry.worker.js');
 
 /**
- * Strict CSP header for Milestone 1 verification:
+ * Strict CSP header:
  * - NO 'unsafe-eval'
- * - 'wasm-unsafe-eval' enabled for WebAssembly compilation
- * - Self-hosted assets only (connect-src 'self' data: tested separately in verify script)
+ * - NO 'unsafe-inline' in script-src or style-src
+ * - NO data: in connect-src
+ * - Self-hosted assets only
  */
 const STRICT_CSP =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:;";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:;";
 
-function copyAssetsPlugin() {
+function serveSmartToolsAssets() {
   return {
-    name: 'printhub-copy-self-hosted-opencv',
+    name: 'printhub-smart-tools-assets',
     configureServer(server: { middlewares: { use: (fn: (req: any, res: any, next: any) => void) => void } }) {
       server.middlewares.use((req, res, next) => {
         res.setHeader('Content-Security-Policy', STRICT_CSP);
         if (req.url && req.url.startsWith('/smart-tools/')) {
-          const rel = req.url.replace('/smart-tools/', '').split('?')[0];
-          const target = path.join(assetsDir, path.basename(rel));
+          const base = path.basename(req.url.replace('/smart-tools/', '').split('?')[0]);
+          const target =
+            base === 'geometry.worker.js'
+              ? distWorker
+              : path.join(assetsDir, base);
           if (fs.existsSync(target) && fs.statSync(target).isFile()) {
             const ext = path.extname(target);
             res.setHeader(
@@ -53,6 +59,9 @@ function copyAssetsPlugin() {
       for (const file of fs.readdirSync(assetsDir)) {
         fs.copyFileSync(path.join(assetsDir, file), path.join(outDir, file));
       }
+      if (fs.existsSync(distWorker)) {
+        fs.copyFileSync(distWorker, path.join(outDir, 'geometry.worker.js'));
+      }
     },
   };
 }
@@ -60,14 +69,15 @@ function copyAssetsPlugin() {
 export default defineConfig({
   root: import.meta.dirname,
   base: './',
-  plugins: [copyAssetsPlugin()],
+  plugins: [react(), serveSmartToolsAssets()],
   build: {
     outDir: path.join(import.meta.dirname, 'dist'),
     emptyOutDir: true,
     target: ['chrome108', 'safari16.4'],
   },
   server: {
+    host: '127.0.0.1',
     port: 5179,
-    strictPort: true,
+    strictPort: false,
   },
 });

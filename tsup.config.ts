@@ -5,6 +5,7 @@ export default defineConfig([
     entry: {
       index: 'src/index.ts',
       'pdf/index': 'src/pdf/index.ts',
+      'react/index': 'src/react/index.ts',
     },
     format: ['esm', 'cjs'],
     dts: true,
@@ -15,7 +16,7 @@ export default defineConfig([
     platform: 'browser',
     outDir: 'dist',
     treeshake: true,
-    external: ['pdf-lib'],
+    external: ['pdf-lib', 'react', 'react-dom', 'react/jsx-runtime'],
   },
   {
     // Standalone classic Web Worker script (zero imports, self-hosted alongside opencv.js).

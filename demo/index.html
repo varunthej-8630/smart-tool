@@ -3,48 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PrintHub Smart Tools — M1 OpenCV Worker Spike</title>
-    <style>
-      body { font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
-      .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; background: #fff; }
-      .actions { display: flex; gap: 0.75rem; flex-wrap: wrap; margin: 1rem 0; }
-      button { padding: 0.6rem 1.1rem; border-radius: 8px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; font-weight: 600; cursor: pointer; }
-      button.secondary { background: #fff; color: #374151; border-color: #d1d5db; }
-      button:disabled { opacity: 0.55; cursor: not-allowed; }
-      pre { background: #0f172a; color: #e2e8f0; padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; }
-      .status { font-weight: 600; }
-      .ok { color: #047857; }
-      .err { color: #b91c1c; }
-    </style>
+    <title>PrintHub — Smart Document Enhance</title>
   </head>
   <body>
-    <h1>PrintHub Smart Tools — Milestone 1 Spike</h1>
-    <p>No OpenCV runtime is loaded and no Web Worker is initialized until you click the button below.</p>
-
-    <div class="card">
-      <div>Worker active: <span id="worker-state" class="status">false</span></div>
-      <div class="actions">
-        <button id="run-spike" type="button">Run OpenCV Worker Spike</button>
-        <button id="terminate-worker" type="button" class="secondary" disabled>Terminate Worker</button>
-      </div>
-      <div id="status-msg" class="status">Idle — waiting for explicit user interaction.</div>
-    </div>
-
-    <div class="card">
-      <h2>Runtime Capabilities</h2>
-      <pre id="caps-output"></pre>
-    </div>
-
-    <div class="card">
-      <h2>Spike Result</h2>
-      <pre id="spike-output">Not executed yet.</pre>
-    </div>
-
-    <div class="card">
-      <h2>Page CSP Violations</h2>
-      <pre id="csp-output">None observed.</pre>
-    </div>
-
-    <script type="module" src="./src/main.ts"></script>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
