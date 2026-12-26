@@ -454,32 +454,34 @@ function detectScannerBorderMask(
     }
     return total > 0 ? white / total : 0;
   };
-  const isNearWhiteRow = (y: number): boolean => rowWhiteFraction(y) >= 0.80;
+  // Scanner-app header/footer bars are near-white strips containing a thin text/logo line
+  // (row white fraction ~0.65..1.00) followed abruptly by the dark/textured photograph (<0.35).
+  const isBorderStripRow = (y: number): boolean => rowWhiteFraction(y) >= 0.65;
 
   const maxTop = Math.floor(h * 0.08);
   const maxBot = Math.floor(h * 0.12);
   let top = 0;
-  while (top < maxTop && isNearWhiteRow(top)) top++;
+  while (top < maxTop && isBorderStripRow(top)) top++;
   let bottom = 0;
-  while (bottom < maxBot && isNearWhiteRow(h - 1 - bottom)) bottom++;
+  while (bottom < maxBot && isBorderStripRow(h - 1 - bottom)) bottom++;
 
-  // Confirm the strip is a real scanner border sitting above/below non-white scene/fabric,
+  // Confirm the strip ends at a real non-white photograph/background boundary,
   // NOT blank white margins of an already-clean full-frame white document.
-  if (top >= 3) {
+  if (top >= 3 && top < maxTop) {
     const insideWhite = Math.max(
-      rowWhiteFraction(Math.min(h - 1, top + 1)),
-      rowWhiteFraction(Math.min(h - 1, top + 3)),
+      rowWhiteFraction(Math.min(h - 1, top + 2)),
+      rowWhiteFraction(Math.min(h - 1, top + 4)),
     );
-    if (insideWhite >= 0.65) top = 0;
+    if (insideWhite >= 0.45) top = 0;
   } else {
     top = 0;
   }
-  if (bottom >= 3) {
+  if (bottom >= 3 && bottom < maxBot) {
     const insideWhite = Math.max(
-      rowWhiteFraction(Math.max(0, h - 2 - bottom)),
-      rowWhiteFraction(Math.max(0, h - 4 - bottom)),
+      rowWhiteFraction(Math.max(0, h - 3 - bottom)),
+      rowWhiteFraction(Math.max(0, h - 5 - bottom)),
     );
-    if (insideWhite >= 0.65) bottom = 0;
+    if (insideWhite >= 0.45) bottom = 0;
   } else {
     bottom = 0;
   }
