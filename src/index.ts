@@ -49,7 +49,20 @@ export {
   type BoundaryDetectionRunResult,
   type BoundaryWorkerClient,
   type BoundaryWorkerClientOptions,
+  type ProcessDocumentRunResult,
 } from './geometry-client.js';
+
+export {
+  assessImageQuality,
+  checkEnhancementQualityGuards,
+  DEFAULT_ENHANCE_THRESHOLDS,
+  evaluateEnhancementPlan,
+  resolveQualityResultStatus,
+  type EnhancementGuardResult,
+  type EnhancementGuardViolation,
+  type EnhancementPlan,
+  type QualityMetrics,
+} from './quality.js';
 
 export {
   compositeRgbaOntoWhite,

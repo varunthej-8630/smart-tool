@@ -21,5 +21,9 @@ Unmodified `@techstark/opencv-js@4.12.0-release.1` uses dynamic JavaScript code 
 
 Original and patched SHA-256 digests and byte counts are recorded in `assets/manifest.json`.
 
-## Note on Dev/Build Dependencies
-Build and test tools (`typescript`, `tsup`, `vite`, `vitest`, `playwright-core`) are not bundled into the distributed runtime output.
+## Development / Test-Only Dependencies (Not Bundled Into Runtime `dist/` or `assets/`)
+- `jsqr@1.4.0` — **Apache License 2.0** (QR code decode verification in M4 automated tests)
+- `qrcode@1.5.4` — **MIT License** (synthetic QR code fixture generation in M4 tests)
+- `@zxing/library@0.23.0` — **Apache License 2.0** (Code128 barcode decode verification in M4 tests)
+- `jsbarcode@3.12.3` — **MIT License** (synthetic Code128 barcode fixture generation in M4 tests)
+- `typescript`, `tsup`, `vite`, `vitest`, `playwright-core` — build and test tooling only.

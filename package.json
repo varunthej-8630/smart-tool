@@ -1,8 +1,8 @@
 {
   "name": "@printhub/smart-tools",
-  "version": "0.1.0-m3.0",
+  "version": "0.1.0-m4.0",
   "private": true,
-  "description": "Local, privacy-first automatic document improvement toolkit for PrintHub (Milestone 3: boundary detection and perspective correction).",
+  "description": "Local, privacy-first automatic document improvement toolkit for PrintHub (Milestone 4: safe enhancement and quality guards).",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -34,11 +34,16 @@
     "test": "vitest run",
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:m2": "node scripts/verify-m2-browser.mjs",
-    "verify:m3": "node scripts/verify-m3-browser.mjs"
+    "verify:m3": "node scripts/verify-m3-browser.mjs",
+    "verify:m4": "node scripts/verify-m4-browser.mjs"
   },
   "devDependencies": {
     "@techstark/opencv-js": "4.12.0-release.1",
+    "@zxing/library": "0.23.0",
+    "jsbarcode": "3.12.3",
+    "jsqr": "1.4.0",
     "playwright-core": "1.66.1",
+    "qrcode": "1.5.4",
     "tsup": "9.0.0",
     "typescript": "5.9.3",
     "vite": "8.4.6",

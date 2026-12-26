@@ -1,7 +1,9 @@
 import { detectRuntimeCapabilities } from './capabilities.js';
 import type { BoundaryOutcome, BoundarySelectionResult, Quad } from './geometry.js';
-import { SmartToolsError, type PreparedImageBuffer } from './types.js';
+import type { EnhancementGuardResult, EnhancementPlan, QualityMetrics } from './quality.js';
+import { SmartToolsError, type PreparedImageBuffer, type QualityResultStatus, type SmartToolsWarning } from './types.js';
 import type { DetectAndWarpOptions } from './worker/geometry-detect.js';
+import type { ProcessDocumentPipelineOptions } from './worker/pipeline.js';
 
 export interface BoundaryWorkerClientOptions {
   /** Self-hosted URL pointing to CSP-safe `assets/opencv.js`. */
@@ -30,6 +32,42 @@ export interface BoundaryDetectionRunResult {
   generation: number;
 }
 
+export interface ProcessDocumentRunResult {
+  status: QualityResultStatus;
+  modified: boolean;
+  warnings: SmartToolsWarning[];
+  loadMs: number;
+  timingsMs: { detect: number; warp: number; enhance: number; total: number };
+  leakedHandles: number;
+  boundary: {
+    outcome: BoundaryOutcome;
+    selection: BoundarySelectionResult;
+    workingQuad: Quad | null;
+    diagnostics: {
+      sharpnessVariance: number;
+      rawCandidatesCount: number;
+      passesExecuted: string[];
+      leakedHandles: number;
+    };
+  };
+  enhancement: {
+    enhancementApplied: boolean;
+    revertedByGuard: boolean;
+    appliedSteps: string[];
+    plan: EnhancementPlan;
+    metricsBefore: QualityMetrics;
+    metricsAfterCandidate: QualityMetrics | null;
+    metricsFinal: QualityMetrics;
+    guardResult: EnhancementGuardResult | null;
+    durationMs: number;
+  } | null;
+  warped: PreparedImageBuffer | null;
+  candidateEnhanced: PreparedImageBuffer | null;
+  finalImage: PreparedImageBuffer | null;
+  cspWarnings: string[];
+  generation: number;
+}
+
 export interface BoundaryWorkerClient {
   isWorkerActive(): boolean;
   isBusy(): boolean;
@@ -38,6 +76,11 @@ export interface BoundaryWorkerClient {
     working: PreparedImageBuffer,
     options?: DetectAndWarpOptions & { signal?: AbortSignal },
   ): Promise<BoundaryDetectionRunResult>;
+  processDocument(
+    proxy: PreparedImageBuffer,
+    working: PreparedImageBuffer,
+    options?: ProcessDocumentPipelineOptions & { signal?: AbortSignal },
+  ): Promise<ProcessDocumentRunResult>;
   terminate(): void;
 }
 
@@ -87,13 +130,15 @@ export function createBoundaryWorkerClient(
     }
   }
 
-  async function detectAndWarp(
+  async function runWorkerTask<T>(
+    messageType: 'DETECT_AND_WARP' | 'PROCESS_DOCUMENT',
     proxy: PreparedImageBuffer,
     working: PreparedImageBuffer,
-    options?: DetectAndWarpOptions & { signal?: AbortSignal },
-  ): Promise<BoundaryDetectionRunResult> {
+    options: (DetectAndWarpOptions & ProcessDocumentPipelineOptions & { signal?: AbortSignal }) | undefined,
+    mapSuccess: (data: any, generation: number) => T,
+  ): Promise<T> {
     if (options?.signal?.aborted) {
-      throw new SmartToolsError('ABORTED', 'cancelled', 'Boundary detection was cancelled before starting.');
+      throw new SmartToolsError('ABORTED', 'cancelled', 'Document processing was cancelled before starting.');
     }
 
     const caps = detectRuntimeCapabilities();
@@ -121,7 +166,7 @@ export function createBoundaryWorkerClient(
     const proxyBuf = toOwnedArrayBuffer(proxy.rgba);
     const workingBuf = toOwnedArrayBuffer(working.rgba);
 
-    return new Promise<BoundaryDetectionRunResult>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       let settled = false;
 
       const finishReject = (err: SmartToolsError) => {
@@ -137,14 +182,14 @@ export function createBoundaryWorkerClient(
           new SmartToolsError(
             'PROCESSING_TIMEOUT',
             'processing',
-            `Boundary detection timed out after ${timeoutMs} ms.`,
+            `Document processing timed out after ${timeoutMs} ms.`,
           ),
         );
       }, timeoutMs);
 
       const onAbort = () => {
         terminate();
-        finishReject(new SmartToolsError('ABORTED', 'cancelled', 'Boundary detection cancelled by user.'));
+        finishReject(new SmartToolsError('ABORTED', 'cancelled', 'Document processing cancelled by user.'));
       };
 
       const onMessage = (ev: MessageEvent) => {
@@ -154,31 +199,15 @@ export function createBoundaryWorkerClient(
         settled = true;
         clearInFlight();
 
-        if (data.type === 'DETECT_RESULT' && data.ok) {
-          resolve({
-            outcome: data.outcome,
-            selection: data.selection,
-            workingQuad: data.workingQuad,
-            warped: data.warped
-              ? {
-                  width: data.warped.width,
-                  height: data.warped.height,
-                  rgba: new Uint8ClampedArray(data.warped.buffer as ArrayBuffer),
-                }
-              : null,
-            loadMs: data.loadMs,
-            timingsMs: data.timingsMs,
-            diagnostics: data.diagnostics,
-            cspWarnings: data.cspWarnings || [],
-            generation,
-          });
+        if ((data.type === 'DETECT_RESULT' || data.type === 'PROCESS_RESULT') && data.ok) {
+          resolve(mapSuccess(data, generation));
         } else {
           const code = data.error?.code === 'WASM_LOAD_FAILED' ? 'WASM_LOAD_FAILED' : 'WORKER_ERROR';
           reject(
             new SmartToolsError(
               code,
               'processing',
-              data.error?.message || 'Boundary detection worker returned an error.',
+              data.error?.message || 'Document processing worker returned an error.',
             ),
           );
         }
@@ -189,7 +218,7 @@ export function createBoundaryWorkerClient(
           new SmartToolsError(
             'WORKER_ERROR',
             'processing',
-            ev.message || 'Unhandled error inside boundary detection worker.',
+            ev.message || 'Unhandled error inside document processing worker.',
           ),
         );
       };
@@ -209,7 +238,7 @@ export function createBoundaryWorkerClient(
       const { signal: _ignored, ...workerOptions } = options ?? {};
       activeWorker.postMessage(
         {
-          type: 'DETECT_AND_WARP',
+          type: messageType,
           requestId: generation,
           opencvJsUrl: absoluteOpenCvUrl,
           proxyWidth: proxy.width,
@@ -225,10 +254,40 @@ export function createBoundaryWorkerClient(
     });
   }
 
+  const unpackImg = (packed: { width: number; height: number; buffer: ArrayBuffer } | null): PreparedImageBuffer | null =>
+    packed ? { width: packed.width, height: packed.height, rgba: new Uint8ClampedArray(packed.buffer) } : null;
+
   return {
     isWorkerActive: () => worker !== null,
     isBusy: () => inFlightReject !== null,
-    detectAndWarp,
+    detectAndWarp: (proxy, working, options) =>
+      runWorkerTask('DETECT_AND_WARP', proxy, working, options, (data, generation) => ({
+        outcome: data.outcome,
+        selection: data.selection,
+        workingQuad: data.workingQuad,
+        warped: unpackImg(data.warped),
+        loadMs: data.loadMs,
+        timingsMs: data.timingsMs,
+        diagnostics: data.diagnostics,
+        cspWarnings: data.cspWarnings || [],
+        generation,
+      })),
+    processDocument: (proxy, working, options) =>
+      runWorkerTask('PROCESS_DOCUMENT', proxy, working, options, (data, generation) => ({
+        status: data.status,
+        modified: data.modified,
+        warnings: data.warnings,
+        loadMs: data.loadMs,
+        timingsMs: data.timingsMs,
+        leakedHandles: data.leakedHandles,
+        boundary: data.boundary,
+        enhancement: data.enhancement,
+        warped: unpackImg(data.warped),
+        candidateEnhanced: unpackImg(data.candidateEnhanced),
+        finalImage: unpackImg(data.finalImage),
+        cspWarnings: data.cspWarnings || [],
+        generation,
+      })),
     terminate,
   };
 }

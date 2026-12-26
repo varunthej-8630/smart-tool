@@ -1,7 +1,8 @@
 import { detectAndWarpDocument, type DetectAndWarpOptions } from './geometry-detect.js';
+import { processDocumentPipeline, type ProcessDocumentPipelineOptions } from './pipeline.js';
 
 interface WorkerRequest {
-  type: 'DETECT_AND_WARP';
+  type: 'DETECT_AND_WARP' | 'PROCESS_DOCUMENT';
   requestId: number;
   opencvJsUrl: string;
   proxyWidth: number;
@@ -10,7 +11,7 @@ interface WorkerRequest {
   workingWidth: number;
   workingHeight: number;
   workingBuffer: ArrayBuffer;
-  options?: DetectAndWarpOptions;
+  options?: DetectAndWarpOptions & ProcessDocumentPipelineOptions;
 }
 
 declare function importScripts(...urls: string[]): void;
@@ -102,7 +103,7 @@ function loadOpenCv(opencvJsUrl: string): Promise<{ cv: any; loadMs: number }> {
 
 self.addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
   const msg = ev.data;
-  if (!msg || msg.type !== 'DETECT_AND_WARP') return;
+  if (!msg || (msg.type !== 'DETECT_AND_WARP' && msg.type !== 'PROCESS_DOCUMENT')) return;
 
   const cspWarnings: string[] = [];
   const onCsp = (sev: Event) => {
@@ -123,6 +124,61 @@ self.addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
         height: msg.workingHeight,
         rgba: new Uint8ClampedArray(msg.workingBuffer),
       };
+
+      if (msg.type === 'PROCESS_DOCUMENT') {
+        const result = processDocumentPipeline(cv, proxy, working, msg.options);
+        const transferables: Transferable[] = [];
+        const packBuf = (img: { width: number; height: number; rgba: Uint8ClampedArray } | null) => {
+          if (!img) return null;
+          const ab = img.rgba.buffer.slice(img.rgba.byteOffset, img.rgba.byteOffset + img.rgba.byteLength) as ArrayBuffer;
+          transferables.push(ab);
+          return { width: img.width, height: img.height, buffer: ab };
+        };
+
+        const warpedPacked = packBuf(result.boundary.warped);
+        const candidatePacked = packBuf(result.enhancement?.candidateEnhanced ?? null);
+        const finalPacked = packBuf(result.finalImage);
+
+        self.removeEventListener('securitypolicyviolation', onCsp);
+        (self as any).postMessage(
+          {
+            type: 'PROCESS_RESULT',
+            requestId: msg.requestId,
+            ok: true,
+            loadMs,
+            status: result.status,
+            modified: result.modified,
+            warnings: result.warnings,
+            timingsMs: result.timingsMs,
+            leakedHandles: result.leakedHandles,
+            boundary: {
+              outcome: result.boundary.outcome,
+              selection: result.boundary.selection,
+              workingQuad: result.boundary.workingQuad,
+              diagnostics: result.boundary.diagnostics,
+            },
+            enhancement: result.enhancement
+              ? {
+                  enhancementApplied: result.enhancement.enhancementApplied,
+                  revertedByGuard: result.enhancement.revertedByGuard,
+                  appliedSteps: result.enhancement.appliedSteps,
+                  plan: result.enhancement.plan,
+                  metricsBefore: result.enhancement.metricsBefore,
+                  metricsAfterCandidate: result.enhancement.metricsAfterCandidate,
+                  metricsFinal: result.enhancement.metricsFinal,
+                  guardResult: result.enhancement.guardResult,
+                  durationMs: result.enhancement.durationMs,
+                }
+              : null,
+            warped: warpedPacked,
+            candidateEnhanced: candidatePacked,
+            finalImage: finalPacked,
+            cspWarnings,
+          },
+          transferables,
+        );
+        return;
+      }
 
       const result = detectAndWarpDocument(cv, proxy, working, msg.options);
       const transferables: Transferable[] = [];
