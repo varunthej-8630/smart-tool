@@ -61,7 +61,29 @@ export interface ProcessDocumentRunResult {
     guardResult: EnhancementGuardResult | null;
     durationMs: number;
   } | null;
+  orientation?: {
+    applied: boolean;
+    rotationDeg: 0 | 90 | 180 | 270;
+    axis: 'horizontal' | 'vertical' | 'ambiguous';
+    rawAxisRatio: number;
+    smearAxisRatio: number;
+    uprightConfidence: 'high' | 'medium' | 'low';
+    orientationUncertain: boolean;
+    reason: string;
+    durationMs: number;
+    leakedHandles: number;
+  } | null;
+  dewarp?: {
+    applied: boolean;
+    bowRatio: number;
+    supportingCurves: number;
+    minJacobianY: number;
+    skipReason: string | null;
+    durationMs: number;
+    leakedHandles: number;
+  } | null;
   warped: PreparedImageBuffer | null;
+  normalImage: PreparedImageBuffer | null;
   candidateEnhanced: PreparedImageBuffer | null;
   finalImage: PreparedImageBuffer | null;
   cspWarnings: string[];
@@ -281,8 +303,11 @@ export function createBoundaryWorkerClient(
         timingsMs: data.timingsMs,
         leakedHandles: data.leakedHandles,
         boundary: data.boundary,
+        orientation: data.orientation ?? null,
+        dewarp: data.dewarp ?? null,
         enhancement: data.enhancement,
         warped: unpackImg(data.warped),
+        normalImage: unpackImg(data.normalImage ?? null),
         candidateEnhanced: unpackImg(data.candidateEnhanced),
         finalImage: unpackImg(data.finalImage),
         cspWarnings: data.cspWarnings || [],

@@ -17,6 +17,22 @@ export type QualityResultStatus =
   | 'already_good'
   | 'fallback_original';
 
+export type ScanFilterMode = 'normal' | 'enhanced';
+
+export type EnhancementProfileKind = 'none' | 'gentle-safe' | 'scan-clean' | 'id-safe';
+
+export interface ScanVariantArtifact {
+  /** True only when this variant represents a genuine processed output (cropped/oriented/enhanced). */
+  available: boolean;
+  blob: Blob;
+  mimeType: SupportedMimeType;
+  width: number;
+  height: number;
+  cropApplied: boolean;
+  enhancementApplied: boolean;
+  enhancementProfile: EnhancementProfileKind;
+}
+
 export type SupportedImageFormat = 'jpeg' | 'png';
 export type SupportedMimeType = 'image/jpeg' | 'image/png';
 
@@ -215,6 +231,15 @@ export interface ImproveResult {
   pdfBlob: Blob | null;
   pdfPageCount: number;
   pdfMeta: PdfMetadataSummary | null;
+  /** Single-pass dual scan outputs sharing identical rectified geometry. */
+  variants?: {
+    normal: ScanVariantArtifact | null;
+    enhanced: ScanVariantArtifact | null;
+  };
+  /** Active filter represented by `previewBlob`/`pdfBlob`. */
+  selectedFilter?: ScanFilterMode;
+  /** Enhancement profile selected automatically for the Enhanced variant. */
+  enhancementProfile?: EnhancementProfileKind;
   detectedQuad: NormalizedPoint[] | null;
   confidence: ConfidenceReport;
   warnings: SmartToolsWarning[];

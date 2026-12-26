@@ -136,6 +136,12 @@ self.addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
         };
 
         const warpedPacked = packBuf(result.boundary.warped);
+        // Only send a separate `normalImage` buffer when it differs from `finalImage`
+        // (avoids duplicating full-resolution buffers when enhancement did not apply).
+        const normalPacked =
+          result.normalImage && result.normalImage !== result.finalImage
+            ? packBuf(result.normalImage)
+            : null;
         const candidatePacked = packBuf(result.enhancement?.candidateEnhanced ?? null);
         const finalPacked = packBuf(result.finalImage);
 
@@ -173,6 +179,7 @@ self.addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
                 }
               : null,
             warped: warpedPacked,
+            normalImage: normalPacked,
             candidateEnhanced: candidatePacked,
             finalImage: finalPacked,
             cspWarnings,

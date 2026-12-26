@@ -188,6 +188,27 @@ export function DocumentImprover(props: DocumentImproverProps): React.ReactEleme
             <p className="ph-si-banner-desc">{presentation.description}</p>
           </div>
 
+          {showImprovedFrame && improver.hasNormalVariant && improver.hasEnhancedVariant && (
+            <div className="ph-si-compare-tabs" role="group" aria-label="Scan filter">
+              <button
+                type="button"
+                aria-pressed={improver.selectedFilter === 'normal'}
+                className={`ph-si-tab ${improver.selectedFilter === 'normal' ? 'ph-si-tab-active' : ''}`}
+                onClick={() => void improver.selectFilter('normal')}
+              >
+                Normal
+              </button>
+              <button
+                type="button"
+                aria-pressed={improver.selectedFilter === 'enhanced'}
+                className={`ph-si-tab ${improver.selectedFilter === 'enhanced' ? 'ph-si-tab-active' : ''}`}
+                onClick={() => void improver.selectFilter('enhanced')}
+              >
+                Enhanced
+              </button>
+            </div>
+          )}
+
           {showImprovedFrame && (
             <div className="ph-si-compare-tabs" role="tablist" aria-label="Preview mode">
               {(['side-by-side', 'improved', 'original'] as const).map((mode) => (
@@ -230,7 +251,13 @@ export function DocumentImprover(props: DocumentImproverProps): React.ReactEleme
               (compareMode === 'side-by-side' || compareMode === 'improved') &&
               improver.improvedUrl && (
                 <figure className="ph-si-frame ph-si-frame-highlight">
-                  <figcaption className="ph-si-label">Improved</figcaption>
+                  <figcaption className="ph-si-label">
+                    {improver.hasNormalVariant && improver.hasEnhancedVariant
+                      ? improver.selectedFilter === 'normal'
+                        ? 'Normal scan'
+                        : 'Enhanced scan'
+                      : 'Improved'}
+                  </figcaption>
                   <img
                     src={improver.improvedUrl}
                     alt="Improved document preview"
@@ -268,7 +295,7 @@ export function DocumentImprover(props: DocumentImproverProps): React.ReactEleme
               </button>
             )}
 
-            {allowPdfDownload && improver.pdfUrl && (
+            {allowPdfDownload && improver.pdfUrl && !improver.isBuildingPdf && (
               <a
                 href={improver.pdfUrl}
                 download={safeDownloadName}
@@ -276,6 +303,11 @@ export function DocumentImprover(props: DocumentImproverProps): React.ReactEleme
               >
                 Download PDF
               </a>
+            )}
+            {allowPdfDownload && improver.isBuildingPdf && (
+              <span className="ph-si-btn ph-si-btn-ghost" aria-live="polite">
+                Preparing PDF…
+              </span>
             )}
           </div>
         </div>

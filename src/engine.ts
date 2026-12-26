@@ -8,6 +8,10 @@ import {
   SmartToolsError,
   type ImproveOptions,
   type ImproveResult,
+  type PdfMetadataSummary,
+  type PdfOptions,
+  type ScanFilterMode,
+  type ScanVariantArtifact,
   type SmartToolsEngineConfig,
   type SmartToolsWarning,
   type SupportedMimeType,
@@ -16,10 +20,19 @@ import {
 export interface SmartToolsEngine {
   /**
    * Processes a single JPEG or PNG photograph ONLY when explicitly triggered by the user.
-   * Caller owns returned `previewBlob` and `pdfBlob` and should revoke any Object URLs created from them.
-   * The engine does NOT retain image buffers after completion.
+   * Performs localization, perspective/orientation/dewarp correction ONCE and returns
+   * both `variants.normal` (cropped/rectified, original colours) and `variants.enhanced`
+   * (same geometry + document-type-aware enhancement) when applicable.
    */
   improveDocument(file: File | Blob, options?: ImproveOptions): Promise<ImproveResult>;
+  /**
+   * Lazily builds a print-ready PDF from an already-encoded scan variant Blob
+   * (zero re-detection, zero OpenCV re-run, zero double JPEG recompression).
+   */
+  buildPdfFromVariant(
+    variant: ScanVariantArtifact,
+    pdfOptions?: PdfOptions,
+  ): Promise<{ pdfBlob: Blob; pdfPageCount: number; pdfMeta: PdfMetadataSummary; warnings: SmartToolsWarning[] }>;
   /** True if the background OpenCV worker is currently alive. */
   isWorkerActive(): boolean;
   /** Terminates the active worker immediately and prevents future calls. */
@@ -171,12 +184,20 @@ export function createSmartToolsEngine(config: SmartToolsEngineConfig): SmartToo
     const shouldGeneratePdf =
       pdfEnabled && (pipelineRes.status !== 'fallback_original' || generateOnFallback);
 
+    const cropApplied = pipelineRes.boundary.outcome === 'warped';
+    const enhancementApplied = pipelineRes.enhancement?.enhancementApplied ?? false;
+    const enhancementProfile = pipelineRes.enhancement?.plan?.profile ?? 'none';
+
+    let normalVariant: ScanVariantArtifact | null = null;
+    let enhancedVariant: ScanVariantArtifact | null = null;
+    let selectedFilter: ScanFilterMode = enhancementApplied ? 'enhanced' : 'normal';
+
     const tPdf = performance.now();
     if (pipelineRes.modified && pipelineRes.finalImage) {
       // Lazy-load PDF module & encoder only when needed (keeps initial page bundle tiny).
       const pdfMod = await import('./pdf/build-pdf.js');
       ensureNotStale();
-      const encoded = await pdfMod.encodeRgbaForPdf(
+      const encodedFinal = await pdfMod.encodeRgbaForPdf(
         pipelineRes.finalImage.rgba,
         pipelineRes.finalImage.width,
         pipelineRes.finalImage.height,
@@ -187,23 +208,78 @@ export function createSmartToolsEngine(config: SmartToolsEngineConfig): SmartToo
       );
       ensureNotStale();
 
+      // Encode the rectified pre-enhancement Normal scan ONCE when it differs from Enhanced
+      // (zero re-detection, zero extra worker call, shares exact rectified geometry!).
+      const hasRectifiedGeometry =
+        cropApplied ||
+        (pipelineRes.orientation?.applied ?? false) ||
+        (pipelineRes.dewarp?.applied ?? false);
+
+      if (pipelineRes.normalImage) {
+        const encodedNormal = await pdfMod.encodeRgbaForPdf(
+          pipelineRes.normalImage.rgba,
+          pipelineRes.normalImage.width,
+          pipelineRes.normalImage.height,
+          {
+            jpegQuality: options?.pdf?.jpegQuality,
+            targetMaxBytes: options?.pdf?.targetMaxBytes,
+          },
+        );
+        ensureNotStale();
+        normalVariant = {
+          available: true,
+          blob: encodedNormal.blob,
+          mimeType: encodedNormal.imageType,
+          width: pipelineRes.normalImage.width,
+          height: pipelineRes.normalImage.height,
+          cropApplied,
+          enhancementApplied: false,
+          enhancementProfile: 'none',
+        };
+      } else if (hasRectifiedGeometry && !enhancementApplied) {
+        normalVariant = {
+          available: true,
+          blob: encodedFinal.blob,
+          mimeType: encodedFinal.imageType,
+          width: pipelineRes.finalImage.width,
+          height: pipelineRes.finalImage.height,
+          cropApplied,
+          enhancementApplied: false,
+          enhancementProfile: 'none',
+        };
+      }
+
+      if (enhancementApplied) {
+        enhancedVariant = {
+          available: true,
+          blob: encodedFinal.blob,
+          mimeType: encodedFinal.imageType,
+          width: pipelineRes.finalImage.width,
+          height: pipelineRes.finalImage.height,
+          cropApplied,
+          enhancementApplied: true,
+          enhancementProfile,
+        };
+      }
+
       // Reuse the single encoded preview artifact inside the PDF (zero double-compression).
-      previewBlob = encoded.blob;
-      previewMimeType = encoded.imageType;
+      previewBlob = encodedFinal.blob;
+      previewMimeType = encodedFinal.imageType;
       previewWidth = pipelineRes.finalImage.width;
       previewHeight = pipelineRes.finalImage.height;
+      selectedFilter = enhancedVariant ? 'enhanced' : 'normal';
 
       if (shouldGeneratePdf) {
         onProgress?.('building-pdf', 90);
         const built = await pdfMod.buildPrintReadyPdf(
-          encoded.bytes,
-          encoded.imageType,
+          encodedFinal.bytes,
+          encodedFinal.imageType,
           previewWidth,
           previewHeight,
           {
             ...options?.pdf,
-            compressionMethod: encoded.compressionMethod,
-            jpegQualityUsed: encoded.jpegQualityUsed,
+            compressionMethod: encodedFinal.compressionMethod,
+            jpegQualityUsed: encodedFinal.jpegQualityUsed,
           },
         );
         ensureNotStale();
@@ -311,6 +387,12 @@ export function createSmartToolsEngine(config: SmartToolsEngineConfig): SmartToo
       pdfBlob,
       pdfPageCount,
       pdfMeta,
+      variants: {
+        normal: normalVariant,
+        enhanced: enhancedVariant,
+      },
+      selectedFilter,
+      enhancementProfile,
       detectedQuad: pipelineRes.boundary.selection.normalizedQuad,
       confidence: {
         overall: pipelineRes.boundary.selection.heuristicConfidence,
@@ -320,8 +402,8 @@ export function createSmartToolsEngine(config: SmartToolsEngineConfig): SmartToo
         contrastScore: pipelineRes.boundary.selection.contrastScore,
         sharpnessBefore: mb?.sharpnessVariance ?? pipelineRes.boundary.diagnostics.sharpnessVariance,
         sharpnessAfter: mf?.sharpnessVariance ?? pipelineRes.boundary.diagnostics.sharpnessVariance,
-        cropApplied: pipelineRes.boundary.outcome === 'warped',
-        enhancementApplied: pipelineRes.enhancement?.enhancementApplied ?? false,
+        cropApplied,
+        enhancementApplied,
       },
       warnings,
       timingsMs: {
@@ -335,8 +417,54 @@ export function createSmartToolsEngine(config: SmartToolsEngineConfig): SmartToo
     };
   }
 
+  async function buildPdfFromVariant(
+    variant: ScanVariantArtifact,
+    pdfOptions?: PdfOptions,
+  ) {
+    if (disposed) {
+      throw new SmartToolsError('ABORTED', 'cancelled', 'SmartToolsEngine has been disposed.');
+    }
+    const pdfMod = await import('./pdf/build-pdf.js');
+    const rawBytes = new Uint8Array(await variant.blob.arrayBuffer());
+    const compMethod = variant.mimeType === 'image/png' ? 'passthrough-png' : 'passthrough-jpeg';
+    const built = await pdfMod.buildPrintReadyPdf(
+      rawBytes,
+      variant.mimeType,
+      variant.width,
+      variant.height,
+      {
+        ...pdfOptions,
+        compressionMethod: compMethod,
+        jpegQualityUsed: null,
+      },
+    );
+    return {
+      pdfBlob: built.pdfBlob,
+      pdfPageCount: built.pageCount,
+      warnings: built.warnings,
+      pdfMeta: {
+        pdfBytes: built.pdfBytes.byteLength,
+        imageBytes: built.imageBytes,
+        compressionMethod: built.compressionMethod,
+        jpegQualityUsed: built.jpegQualityUsed,
+        exceededSoftTarget: built.exceededSoftTarget,
+        paperSizeLabel: built.layout.paperSizeLabel,
+        orientation: built.layout.orientation,
+        pageWidthPt: built.layout.pageWidthPt,
+        pageHeightPt: built.layout.pageHeightPt,
+        marginPt: built.layout.marginPt,
+        placedWidthPt: built.layout.placedWidthPt,
+        placedHeightPt: built.layout.placedHeightPt,
+        effectiveDpiX: built.layout.effectiveDpiX,
+        effectiveDpiY: built.layout.effectiveDpiY,
+        upscalingPrevented: built.layout.upscalingPrevented,
+      },
+    };
+  }
+
   return {
     improveDocument,
+    buildPdfFromVariant,
     isWorkerActive: () => client?.isWorkerActive() ?? false,
     dispose,
   };

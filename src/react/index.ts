@@ -1,3 +1,8 @@
+export type {
+  EnhancementProfileKind,
+  ScanFilterMode,
+  ScanVariantArtifact,
+} from '../types.js';
 export { DocumentImprover, type DocumentImproverProps } from './DocumentImprover.js';
 export {
   getCustomerErrorMessage,

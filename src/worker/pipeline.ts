@@ -33,6 +33,8 @@ export interface ProcessDocumentPipelineResult {
   orientation: Omit<SemanticOrientationResult, 'output'> | null;
   dewarp: Omit<DewarpResult, 'output'> | null;
   enhancement: SafeEnhanceResult | null;
+  /** Rectified (cropped, oriented, dewarped) image BEFORE enhancement for the Normal scan variant. */
+  normalImage: { width: number; height: number; rgba: Uint8ClampedArray } | null;
   /** Final selected RGBA image (or null when original untouched file should be reused). */
   finalImage: { width: number; height: number; rgba: Uint8ClampedArray } | null;
   /** True only when pixels were genuinely altered by warp and/or safe enhancement. */
@@ -84,6 +86,7 @@ export function processDocumentPipeline(
       orientation: null,
       dewarp: null,
       enhancement: null,
+      normalImage: boundary.warped,
       finalImage: boundary.warped,
       modified: boundary.outcome === 'warped' && boundary.warped !== null,
       warnings,
@@ -111,6 +114,7 @@ export function processDocumentPipeline(
         orientation: null,
         dewarp: null,
         enhancement: null,
+        normalImage: null,
         finalImage: null,
         modified: false,
         warnings,
@@ -137,6 +141,7 @@ export function processDocumentPipeline(
         orientation: null,
         dewarp: null,
         enhancement,
+        normalImage: null,
         finalImage: enhancement.output,
         modified: true,
         warnings,
@@ -156,6 +161,7 @@ export function processDocumentPipeline(
       orientation: null,
       dewarp: null,
       enhancement,
+      normalImage: null,
       finalImage: null,
       modified: false,
       warnings,
@@ -245,6 +251,13 @@ export function processDocumentPipeline(
     (dewarpMeta?.applied ?? false) ||
     enhancement.enhancementApplied;
   const finalImage = modified ? enhancement.output : null;
+  // Normal scan variant exists strictly when genuine geometry rectification occurred
+  // (crop/warp, semantic rotation, or dewarp) — never disguise an uncropped photo as Normal scan.
+  const hasRectifiedGeometry =
+    boundary.outcome === 'warped' ||
+    (orientationMeta?.applied ?? false) ||
+    (dewarpMeta?.applied ?? false);
+  const normalImage = hasRectifiedGeometry ? preEnhance : null;
 
   return {
     status,
@@ -252,6 +265,7 @@ export function processDocumentPipeline(
     orientation: orientationMeta,
     dewarp: dewarpMeta,
     enhancement,
+    normalImage,
     finalImage,
     modified,
     warnings,
