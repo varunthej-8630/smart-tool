@@ -193,4 +193,57 @@ describe('enhancement quality guards (M4)', () => {
     expect(g.passed).toBe(false);
     expect(g.violations.map((v) => v.code)).toContain('SHARPNESS_REGRESSION');
   });
+
+  it('selects id-safe profile for white cards containing localized portrait/colour patches (never scan-clean)', () => {
+    // White card with dim shadow, saffron/green banner patch, and warm skin-tone portrait patch
+    const rgba = makeSolid(180, 120, 195, 195, 195);
+    for (let y = 8; y < 28; y++) {
+      for (let x = 30; x < 150; x++) {
+        const i = (y * 180 + x) * 4;
+        rgba[i] = y < 18 ? 245 : 22;
+        rgba[i + 1] = y < 18 ? 120 : 165;
+        rgba[i + 2] = y < 18 ? 25 : 70;
+      }
+    }
+    for (let y = 34; y < 90; y++) {
+      for (let x = 14; x < 62; x++) {
+        const i = (y * 180 + x) * 4;
+        rgba[i] = 198;
+        rgba[i + 1] = 140;
+        rgba[i + 2] = 104;
+      }
+    }
+    drawCrispLines(rgba, 180, 120, [30, 30, 30]);
+    const metrics = assessImageQuality(rgba, 180, 120, 220);
+    expect(metrics.isPhotographicOrIdCard).toBe(true);
+    expect(metrics.isConfirmedWhitePaper).toBe(false);
+    const plan = evaluateEnhancementPlan(metrics);
+    expect(plan.profile).toBe('id-safe');
+  });
+
+  it('selects scan-clean profile for dim neutral white paper with faint dark text', () => {
+    const rgba = makeSolid(180, 180, 168, 168, 168);
+    drawCrispLines(rgba, 180, 180, [112, 112, 112]);
+    const metrics = assessImageQuality(rgba, 180, 180, 220);
+    expect(metrics.isPhotographicOrIdCard).toBe(false);
+    expect(metrics.isConfirmedWhitePaper).toBe(true);
+    const plan = evaluateEnhancementPlan(metrics);
+    expect(plan.profile).toBe('scan-clean');
+  });
+
+  it('uses roiInsetRatio to exclude dark outer desk borders from paper brightness measurement', () => {
+    const rgba = makeSolid(200, 200, 45, 45, 48); // dark desk surround
+    for (let y = 32; y < 168; y++) {
+      for (let x = 32; x < 168; x++) {
+        const i = (y * 200 + x) * 4;
+        rgba[i] = 190;
+        rgba[i + 1] = 190;
+        rgba[i + 2] = 190;
+      }
+    }
+    const fullStats = assessImageQuality(rgba, 200, 200, 200);
+    const insetStats = assessImageQuality(rgba, 200, 200, { providedSharpness: 200, roiInsetRatio: 0.18 });
+    expect(insetStats.meanBrightness).toBeGreaterThan(fullStats.meanBrightness + 40);
+    expect(insetStats.unevenIllumination).toBeLessThan(fullStats.unevenIllumination);
+  });
 });

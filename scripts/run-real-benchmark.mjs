@@ -7,6 +7,7 @@ import { buildPrintReadyPdf } from '../dist/pdf/index.js';
 const ROOT = process.cwd();
 const BENCH_DIR = path.join(ROOT, '.tmp', 'real-benchmark');
 const TUNING_DIR = path.join(BENCH_DIR, 'tuning');
+const PRIVATE_DIR = path.join(BENCH_DIR, 'private');
 const HELD_OUT_DIR = path.join(BENCH_DIR, 'held-out');
 const OUT_PDF_DIR = path.join(BENCH_DIR, 'pdfs');
 
@@ -26,6 +27,7 @@ const CATEGORIES = [
 
 function ensureDirs() {
   fs.mkdirSync(TUNING_DIR, { recursive: true });
+  fs.mkdirSync(PRIVATE_DIR, { recursive: true });
   fs.mkdirSync(OUT_PDF_DIR, { recursive: true });
   for (const cat of CATEGORIES) {
     fs.mkdirSync(path.join(HELD_OUT_DIR, cat), { recursive: true });
@@ -95,6 +97,16 @@ const images = [
   ...collectImages(TUNING_DIR, 'tuning', TUNING_DIR),
   ...collectImages(HELD_OUT_DIR, 'held-out', HELD_OUT_DIR),
 ];
+const rawPrivateId = path.join(PRIVATE_DIR, 'raw-whatsapp-id.jpg');
+if (fs.existsSync(rawPrivateId)) {
+  images.push({
+    split: 'private-tuning',
+    category: 'laminated-id',
+    name: 'raw-whatsapp-id.jpg',
+    fullPath: rawPrivateId,
+    mime: 'image/jpeg',
+  });
+}
 
 if (images.length === 0) {
   console.log('No benchmark images found under .tmp/real-benchmark/');
@@ -298,9 +310,9 @@ try {
       }
       const overlayThumb = scaleThumb(ov);
 
-      // Panel 3: Cropped & rectified
-      const warpedC = packedToCanvas(res.warped);
-      const warpedThumb = warpedC ? scaleThumb(warpedC) : null;
+      // Panel 3: Rectified Normal scan (post-warp + semantic orientation + dewarp, BEFORE enhancement)
+      const normalC = packedToCanvas(res.normalImage || res.warped);
+      const normalThumb = normalC ? scaleThumb(normalC) : null;
 
       // Panel 5: Final cleaned (JPEG blob for PDF + thumb)
       const finalC = packedToCanvas(res.finalImage) || wc;
@@ -326,6 +338,7 @@ try {
         boundaryOutcome: res.boundary?.outcome,
         selectedPass: res.boundary?.selection?.selectedPass,
         heuristicConfidence: res.boundary?.selection?.heuristicConfidence,
+        orientation: res.orientation,
         dewarp: res.dewarp,
         enhancement: res.enhancement
           ? {
@@ -345,7 +358,7 @@ try {
         cspWarnings: res.cspWarnings || [],
         origThumb,
         overlayThumb,
-        warpedThumb,
+        warpedThumb: normalThumb,
         finalThumb,
         finalB64,
         finalMime: imgMime ? 'image/jpeg' : 'image/jpeg',
@@ -393,6 +406,7 @@ try {
       boundaryOutcome: processed.boundaryOutcome,
       selectedPass: processed.selectedPass,
       heuristicConfidence: processed.heuristicConfidence,
+      orientation: processed.orientation,
       dewarp: processed.dewarp,
       enhancement: processed.enhancement,
       warnings: processed.warnings,
@@ -451,6 +465,7 @@ try {
           <div class="meta">
             <span class="badge ${escHtml(r.status)}">${escHtml(r.status)}</span>
             <span>boundary: <b>${escHtml(r.boundaryOutcome)}</b> (${escHtml(r.selectedPass || 'none')}, score=${r.heuristicConfidence})</span>
+            <span>orient: <b>${r.orientation?.applied ? `${r.orientation.rotationDeg}° (${escHtml(r.orientation.axis)})` : escHtml(r.orientation?.reason || 'n/a')}</b></span>
             <span>profile: <b>${escHtml(r.enhancement?.profile || 'none')}</b></span>
             <span>dewarp: <b>${r.dewarp?.applied ? `applied (bow ${(r.dewarp.bowRatio * 100).toFixed(2)}%)` : `skipped (${escHtml(r.dewarp?.skipReason || 'n/a')})`}</b></span>
             <span>PDF: <b>${(r.pdf.bytes / 1024).toFixed(1)} KB</b> @ ${r.pdf.effectiveDpiX}×${r.pdf.effectiveDpiY} DPI</span>
@@ -469,9 +484,9 @@ try {
         <div class="grid">
           <figure><figcaption>1. Original</figcaption><img src="${r.thumbs.orig}" /></figure>
           <figure><figcaption>2. Detected Boundary</figcaption><img src="${r.thumbs.overlay}" /></figure>
-          <figure><figcaption>3. Cropped &amp; Rectified</figcaption>${r.thumbs.warped ? `<img src="${r.thumbs.warped}" />` : '<div class="empty">No crop applied</div>'}</figure>
-          <figure><figcaption>4. Dewarp Step</figcaption><div class="empty">${r.dewarp?.applied ? `Applied<br/>bow=${(r.dewarp.bowRatio * 100).toFixed(2)}%<br/>curves=${r.dewarp.supportingCurves}<br/>minJac=${r.dewarp.minJacobianY}` : `Skipped<br/>${escHtml(r.dewarp?.skipReason || 'no crop')}<br/>bow=${r.dewarp ? (r.dewarp.bowRatio * 100).toFixed(2) + '%' : 'n/a'}`}</div></figure>
-          <figure><figcaption>5. Final Cleaned</figcaption><img src="${r.thumbs.final}" /></figure>
+          <figure><figcaption>3. Normal Scan (Rectified)</figcaption>${r.thumbs.warped ? `<img src="${r.thumbs.warped}" />` : '<div class="empty">No crop applied</div>'}</figure>
+          <figure><figcaption>4. Orient / Dewarp</figcaption><div class="empty">orient=${r.orientation?.applied ? r.orientation.rotationDeg + '°' : '0°'}<br/>axis=${escHtml(r.orientation?.axis || 'n/a')}<br/>dewarp=${r.dewarp?.applied ? `yes (${(r.dewarp.bowRatio * 100).toFixed(2)}%)` : escHtml(r.dewarp?.skipReason || 'n/a')}</div></figure>
+          <figure><figcaption>5. Enhanced Scan (${escHtml(r.enhancement?.profile || 'none')})</figcaption><img src="${r.thumbs.final}" /></figure>
           <figure><figcaption>6. Rendered PDF (pdfjs-dist)</figcaption><img src="${r.thumbs.pdf}" /></figure>
         </div>
       </section>
