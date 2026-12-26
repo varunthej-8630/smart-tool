@@ -31,6 +31,10 @@ export interface CandidateMetrics {
   contrastScore: number;       // 0..1 heuristic (interior vs exterior)
   outerRingLumaDelta: number;  // 0..255 absolute mean luma delta across boundary
   outerRingChromaDelta: number;// 0..255 color distance across boundary
+  /** Fraction of exterior pixels (outside candidate) sharing paper-like brightness/tone with interior (0..1). */
+  outsideSamePaperRatio?: number;
+  /** Fraction of exterior pixels (outside candidate) containing printed ink/edge content (0..1). */
+  outsideContentEdgeDensity?: number;
   /** Uncalibrated heuristic score (0..1), NOT a statistical probability. */
   heuristicScore: number;
 }
@@ -453,9 +457,26 @@ export function selectBestBoundaryCandidate(
     if (!dup) deduped.push(cand);
   }
 
-  // Suppress internal printed/decorative borders enclosed inside a valid outer document quad.
-  // An internal certificate frame sits inside a larger outer page that itself has valid geometry
-  // and stronger/sufficient paper-to-background contrast.
+  // Internal-content-box discrimination:
+  // If a candidate does NOT fill the frame, check whether the exterior surrounding area
+  // shares a similar bright paper tone AND contains substantial printed ink/edge content.
+  // Distinguishes barcode/QR quiet-zone boxes, tables, passport-photo frames, hall-ticket
+  // sections, and printed ID cards inside an A4 page from legitimate standalone receipts
+  // sitting on a plain desk (which have low outside ink density / distinct desk color).
+  const isSuspiciousInternalBox = (c: CandidateMetrics): boolean => {
+    if (c.areaRatio >= 0.85) return false;
+    const samePaper = c.outsideSamePaperRatio ?? 0;
+    const extInk = c.outsideContentEdgeDensity ?? 0;
+    // Strong evidence: similar paper surface continues outside AND carries printed strokes/edges.
+    if (samePaper >= 0.35 && extInk >= 0.012) return true;
+    // Even if inner box is brighter white on cream paper (or a colored ID photo printed on white A4),
+    // very strong outside ink/text density across a large bright paper surround indicates an embedded region.
+    if (samePaper >= 0.20 && extInk >= 0.024) return true;
+    return false;
+  };
+
+  // Suppress internal printed/decorative borders enclosed inside a valid outer document quad,
+  // AND reject standalone internal boxes surrounded by printed page content.
   const outerFiltered = deduped.filter((cand) => {
     const enclosing = deduped.find(
       (outer) =>
@@ -467,7 +488,9 @@ export function selectBestBoundaryCandidate(
         outer.contrastScore >= 0.25 &&
         outer.edgeGradientScore >= 0.25,
     );
-    return !enclosing;
+    if (enclosing) return false;
+    if (isSuspiciousInternalBox(cand)) return false;
+    return true;
   });
 
   if (outerFiltered.length === 0) {
@@ -573,11 +596,16 @@ export function selectBestBoundaryCandidate(
   }
 
   // Partial / incomplete document touching image boundaries (not full-frame).
+  // Use neutral LOW_CONFIDENCE_BOUNDARY when the candidate looks ambiguous or spans most of the frame
+  // rather than misleadingly asserting an incomplete document on non-document photos.
   if (best.edgesTouching >= 1 && best.areaRatio < fullFrameAreaRatio) {
+    const clearlyCutOffDoc = best.areaRatio >= minAreaRatio && best.areaRatio <= 0.72 && best.edgeGradientScore >= 0.45 && best.contrastScore >= 0.45;
     warnings.push({
-      code: 'INCOMPLETE_DOCUMENT_DETECTED',
+      code: clearlyCutOffDoc ? 'INCOMPLETE_DOCUMENT_DETECTED' : 'LOW_CONFIDENCE_BOUNDARY',
       severity: 'warning',
-      message: 'The document touches the edge of the photograph and may be partially cut off; original kept unchanged.',
+      message: clearlyCutOffDoc
+        ? 'The document boundary touches the photograph edge and may be cut off; original kept unchanged.'
+        : 'Document boundary is uncertain; keeping the original photograph unchanged to avoid an incorrect crop.',
     });
     return {
       outcome: 'fallback_original',

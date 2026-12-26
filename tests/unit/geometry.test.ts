@@ -222,6 +222,37 @@ describe('selectBestBoundaryCandidate safety gates (M3)', () => {
     expect(res.warnings.map((w) => w.code)).toContain('MULTIPLE_DOCUMENTS_DETECTED');
   });
 
+  it('rejects internal boxes surrounded by bright paper with printed ink content', () => {
+    const internalBox = makeCandidate({
+      quad: [
+        { x: 110, y: 450 },
+        { x: 690, y: 450 },
+        { x: 690, y: 580 },
+        { x: 110, y: 580 },
+      ],
+      outsideSamePaperRatio: 0.92,
+      outsideContentEdgeDensity: 0.045,
+    });
+    const res = selectBestBoundaryCandidate([internalBox], ctx);
+    expect(res.outcome).toBe('fallback_original');
+    expect(res.warnings.map((w) => w.code)).toContain('NON_DOCUMENT_PHOTO');
+  });
+
+  it('allows legitimate narrow standalone receipt on plain desk (low outside ink)', () => {
+    const receipt = makeCandidate({
+      quad: [
+        { x: 320, y: 80 },
+        { x: 680, y: 80 },
+        { x: 680, y: 720 },
+        { x: 320, y: 720 },
+      ],
+      outsideSamePaperRatio: 0.02,
+      outsideContentEdgeDensity: 0.001,
+    });
+    const res = selectBestBoundaryCandidate([receipt], ctx);
+    expect(res.outcome).toBe('warped');
+  });
+
   it('rejects partial/cut-off document touching image border', () => {
     const partial = makeCandidate({
       quad: [

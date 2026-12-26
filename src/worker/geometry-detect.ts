@@ -5,6 +5,7 @@ import {
   computePerspectiveOutputSize,
   countBoundaryTouches,
   isConvexQuad,
+  isPointInsidePolygon,
   mapQuadFromProxyToWorking,
   orderQuadCorners,
   polygonArea,
@@ -122,6 +123,8 @@ function measureBoundarySupport(
   contrastScore: number;
   outerRingLumaDelta: number;
   outerRingChromaDelta: number;
+  outsideSamePaperRatio: number;
+  outsideContentEdgeDensity: number;
 } {
   let cx = 0;
   let cy = 0;
@@ -225,11 +228,55 @@ function measureBoundarySupport(
       ? 0.75
       : Math.max(0, Math.min(1, Math.max(outerRingLumaDelta / 55, outerRingChromaDelta / 48)));
 
+  // Measure exterior page continuity & printed content density outside the candidate quad.
+  // Helps distinguish internal boxes (barcode/QR quiet zones, tables, passport-photo frames,
+  // printed IDs on A4) from genuine standalone documents or narrow receipts on a desk.
+  let outsideTotal = 0;
+  let outsideSamePaper = 0;
+  let outsideInkEdges = 0;
+  const padMargin = Math.max(8, Math.round(Math.min(w, h) * 0.02));
+  const stepOut = Math.max(2, Math.round(Math.min(w, h) / 140));
+  const expandedQuad: Quad = [
+    { x: q[0].x + (q[0].x - cx >= 0 ? padMargin : -padMargin), y: q[0].y + (q[0].y - cy >= 0 ? padMargin : -padMargin) },
+    { x: q[1].x + (q[1].x - cx >= 0 ? padMargin : -padMargin), y: q[1].y + (q[1].y - cy >= 0 ? padMargin : -padMargin) },
+    { x: q[2].x + (q[2].x - cx >= 0 ? padMargin : -padMargin), y: q[2].y + (q[2].y - cy >= 0 ? padMargin : -padMargin) },
+    { x: q[3].x + (q[3].x - cx >= 0 ? padMargin : -padMargin), y: q[3].y + (q[3].y - cy >= 0 ? padMargin : -padMargin) },
+  ];
+
+  // Sample exterior luminance baseline to check if a bright neutral paper continues outside.
+  for (let y = 4; y < h - 4; y += stepOut) {
+    for (let x = 4; x < w - 4; x += stepOut) {
+      if (isPointInsidePolygon({ x, y }, expandedQuad)) continue;
+      const gIdx = y * w + x;
+      const l = gray[gIdx]!;
+      const p4 = gIdx * 4;
+      const r = rgba[p4]!;
+      const gr = rgba[p4 + 1]!;
+      const b = rgba[p4 + 2]!;
+      const chroma = Math.max(r, gr, b) - Math.min(r, gr, b);
+      // Light neutral/cream paper surface outside candidate?
+      if (l >= 160 && chroma <= 42) {
+        outsideSamePaper++;
+      }
+      // Sharp printed stroke/edge transition outside candidate?
+      const gx = Math.abs(gray[y * w + (x + 2)]! - gray[y * w + (x - 2)]!);
+      const gy = Math.abs(gray[(y + 2) * w + x]! - gray[(y - 2) * w + x]!);
+      if (gx >= 32 || gy >= 32) {
+        outsideInkEdges++;
+      }
+      outsideTotal++;
+    }
+  }
+  const outsideSamePaperRatio = outsideTotal > 0 ? outsideSamePaper / outsideTotal : 0;
+  const outsideContentEdgeDensity = outsideTotal > 0 ? outsideInkEdges / outsideTotal : 0;
+
   return {
     edgeGradientScore: Number(edgeGradientScore.toFixed(4)),
     contrastScore: Number(contrastScore.toFixed(4)),
     outerRingLumaDelta: Number(outerRingLumaDelta.toFixed(2)),
     outerRingChromaDelta: Number(outerRingChromaDelta.toFixed(2)),
+    outsideSamePaperRatio: Number(outsideSamePaperRatio.toFixed(4)),
+    outsideContentEdgeDensity: Number(outsideContentEdgeDensity.toFixed(4)),
   };
 }
 
@@ -336,6 +383,8 @@ function extractCandidatesFromBinary(
           contrastScore: support.contrastScore,
           outerRingLumaDelta: support.outerRingLumaDelta,
           outerRingChromaDelta: support.outerRingChromaDelta,
+          outsideSamePaperRatio: support.outsideSamePaperRatio,
+          outsideContentEdgeDensity: support.outsideContentEdgeDensity,
           heuristicScore,
         });
       } finally {
