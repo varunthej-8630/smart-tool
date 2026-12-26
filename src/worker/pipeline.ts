@@ -4,6 +4,7 @@ import {
   resolveQualityResultStatus,
 } from '../quality.js';
 import type { QualityResultStatus, SmartToolsWarning } from '../types.js';
+import { maybeDewarpCurvedPage, type DewarpResult } from './dewarp.js';
 import { enhanceDocumentSafely, type SafeEnhanceResult } from './enhance.js';
 import {
   detectAndWarpDocument,
@@ -16,11 +17,14 @@ export interface ProcessDocumentPipelineOptions extends DetectAndWarpOptions {
   retainCandidate?: boolean;
   /** Disable enhancement step (geometry-only mode). Default: true. */
   enableEnhancement?: boolean;
+  /** Disable conservative curved-page dewarping. Default: true. */
+  enableDewarp?: boolean;
 }
 
 export interface ProcessDocumentPipelineResult {
   status: QualityResultStatus;
   boundary: DetectAndWarpResult;
+  dewarp: Omit<DewarpResult, 'output'> | null;
   enhancement: SafeEnhanceResult | null;
   /** Final selected RGBA image (or null when original untouched file should be reused). */
   finalImage: { width: number; height: number; rgba: Uint8ClampedArray } | null;
@@ -70,6 +74,7 @@ export function processDocumentPipeline(
     return {
       status,
       boundary,
+      dewarp: null,
       enhancement: null,
       finalImage: boundary.warped,
       modified: boundary.outcome === 'warped' && boundary.warped !== null,
@@ -95,6 +100,7 @@ export function processDocumentPipeline(
       return {
         status: 'fallback_original',
         boundary,
+        dewarp: null,
         enhancement: null,
         finalImage: null,
         modified: false,
@@ -119,6 +125,7 @@ export function processDocumentPipeline(
       return {
         status: 'enhanced_no_crop',
         boundary,
+        dewarp: null,
         enhancement,
         finalImage: enhancement.output,
         modified: true,
@@ -136,6 +143,7 @@ export function processDocumentPipeline(
     return {
       status: enhancement.plan.isAlreadyGood ? 'already_good' : 'fallback_original',
       boundary,
+      dewarp: null,
       enhancement,
       finalImage: null,
       modified: false,
@@ -150,7 +158,28 @@ export function processDocumentPipeline(
     };
   }
 
-  const preEnhance = boundary.warped ?? working;
+  let preEnhance = boundary.warped ?? working;
+  let dewarpMeta: Omit<DewarpResult, 'output'> | null = null;
+  let dewarpLeaks = 0;
+
+  // Conservative curved-page dewarping ONLY after clean perspective alignment (no double resample on flat pages).
+  if (boundary.warped && options?.enableDewarp !== false) {
+    const dewarpRes = maybeDewarpCurvedPage(cv, boundary.warped);
+    dewarpLeaks = dewarpRes.leakedHandles;
+    dewarpMeta = {
+      applied: dewarpRes.applied,
+      bowRatio: dewarpRes.bowRatio,
+      supportingCurves: dewarpRes.supportingCurves,
+      minJacobianY: dewarpRes.minJacobianY,
+      skipReason: dewarpRes.skipReason,
+      durationMs: dewarpRes.durationMs,
+      leakedHandles: dewarpRes.leakedHandles,
+    };
+    if (dewarpRes.applied) {
+      preEnhance = dewarpRes.output;
+    }
+  }
+
   const enhancement = enhanceDocumentSafely(cv, preEnhance, {
     retainCandidate: options?.retainCandidate,
     roiInsetRatio: boundary.warped ? 0.05 : 0.04,
@@ -159,16 +188,20 @@ export function processDocumentPipeline(
 
   const status = resolveQualityResultStatus({
     boundaryOutcome: boundary.outcome,
-    enhancementApplied: enhancement.enhancementApplied,
+    enhancementApplied: enhancement.enhancementApplied || (dewarpMeta?.applied ?? false),
     isAlreadyGood: enhancement.plan.isAlreadyGood,
   });
 
-  const modified = boundary.outcome === 'warped' || enhancement.enhancementApplied;
+  const modified =
+    boundary.outcome === 'warped' ||
+    (dewarpMeta?.applied ?? false) ||
+    enhancement.enhancementApplied;
   const finalImage = modified ? enhancement.output : null;
 
   return {
     status,
     boundary,
+    dewarp: dewarpMeta,
     enhancement,
     finalImage,
     modified,
@@ -179,6 +212,6 @@ export function processDocumentPipeline(
       enhance: enhancement.durationMs,
       total: Number((performance.now() - tStart).toFixed(2)),
     },
-    leakedHandles: boundary.diagnostics.leakedHandles + enhancement.leakedHandles,
+    leakedHandles: boundary.diagnostics.leakedHandles + dewarpLeaks + enhancement.leakedHandles,
   };
 }

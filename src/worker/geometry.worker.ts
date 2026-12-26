@@ -157,6 +157,7 @@ self.addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
               workingQuad: result.boundary.workingQuad,
               diagnostics: result.boundary.diagnostics,
             },
+            dewarp: result.dewarp,
             enhancement: result.enhancement
               ? {
                   enhancementApplied: result.enhancement.enhancementApplied,
