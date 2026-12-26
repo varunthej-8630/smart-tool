@@ -1,0 +1,171 @@
+import { detectAndWarpDocument, type DetectAndWarpOptions } from './geometry-detect.js';
+
+interface WorkerRequest {
+  type: 'DETECT_AND_WARP';
+  requestId: number;
+  opencvJsUrl: string;
+  proxyWidth: number;
+  proxyHeight: number;
+  proxyBuffer: ArrayBuffer;
+  workingWidth: number;
+  workingHeight: number;
+  workingBuffer: ArrayBuffer;
+  options?: DetectAndWarpOptions;
+}
+
+declare function importScripts(...urls: string[]): void;
+
+let loadedUrl: string | null = null;
+let cvReadyPromise: Promise<{ cv: any; loadMs: number }> | null = null;
+let cachedCv: any = null;
+
+function resolveAssetUrl(url: string): string {
+  try {
+    return new URL(url, self.location.href).href;
+  } catch {
+    return url;
+  }
+}
+
+function loadOpenCv(opencvJsUrl: string): Promise<{ cv: any; loadMs: number }> {
+  if (cachedCv && loadedUrl === opencvJsUrl) {
+    return Promise.resolve({ cv: cachedCv, loadMs: 0 });
+  }
+  if (cvReadyPromise && loadedUrl === opencvJsUrl) {
+    return cvReadyPromise;
+  }
+  loadedUrl = opencvJsUrl;
+  cvReadyPromise = new Promise((resolve, reject) => {
+    const t0 = performance.now();
+    const absoluteUrl = resolveAssetUrl(opencvJsUrl);
+    try {
+      importScripts(absoluteUrl);
+    } catch (err) {
+      cvReadyPromise = null;
+      loadedUrl = null;
+      reject({
+        code: 'WASM_LOAD_FAILED',
+        message: `Failed to load self-hosted OpenCV runtime: ${err instanceof Error ? err.message : String(err)}`,
+      });
+      return;
+    }
+
+    const cvCandidate = (self as any).cv;
+    if (!cvCandidate) {
+      cvReadyPromise = null;
+      loadedUrl = null;
+      reject({ code: 'WASM_LOAD_FAILED', message: 'OpenCV global `cv` was not defined after script load.' });
+      return;
+    }
+
+    let settled = false;
+    const finish = (cvInstance: any) => {
+      if (settled) return;
+      settled = true;
+      cachedCv = cvInstance;
+      resolve({ cv: cvInstance, loadMs: Number((performance.now() - t0).toFixed(2)) });
+    };
+
+    if (typeof cvCandidate.then === 'function') {
+      cvCandidate.then(finish, (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        cvReadyPromise = null;
+        loadedUrl = null;
+        reject({ code: 'WASM_LOAD_FAILED', message: err instanceof Error ? err.message : String(err) });
+      });
+      return;
+    }
+
+    if (typeof cvCandidate.Mat === 'function') {
+      finish(cvCandidate);
+      return;
+    }
+
+    const prevInit = cvCandidate.onRuntimeInitialized;
+    cvCandidate.onRuntimeInitialized = () => {
+      if (typeof prevInit === 'function') prevInit();
+      finish(cvCandidate);
+    };
+    const prevAbort = cvCandidate.onAbort;
+    cvCandidate.onAbort = (what: unknown) => {
+      if (typeof prevAbort === 'function') prevAbort(what);
+      if (settled) return;
+      settled = true;
+      cvReadyPromise = null;
+      loadedUrl = null;
+      reject({ code: 'WASM_LOAD_FAILED', message: `OpenCV WASM runtime aborted: ${String(what)}` });
+    };
+  });
+  return cvReadyPromise;
+}
+
+self.addEventListener('message', (ev: MessageEvent<WorkerRequest>) => {
+  const msg = ev.data;
+  if (!msg || msg.type !== 'DETECT_AND_WARP') return;
+
+  const cspWarnings: string[] = [];
+  const onCsp = (sev: Event) => {
+    const e = sev as SecurityPolicyViolationEvent;
+    cspWarnings.push(`${e.effectiveDirective}: blocked ${e.blockedURI || 'inline/eval'}`);
+  };
+  self.addEventListener('securitypolicyviolation', onCsp);
+
+  loadOpenCv(msg.opencvJsUrl)
+    .then(({ cv, loadMs }) => {
+      const proxy = {
+        width: msg.proxyWidth,
+        height: msg.proxyHeight,
+        rgba: new Uint8ClampedArray(msg.proxyBuffer),
+      };
+      const working = {
+        width: msg.workingWidth,
+        height: msg.workingHeight,
+        rgba: new Uint8ClampedArray(msg.workingBuffer),
+      };
+
+      const result = detectAndWarpDocument(cv, proxy, working, msg.options);
+      const transferables: Transferable[] = [];
+      let warpedBuffer: ArrayBuffer | null = null;
+      if (result.warped) {
+        warpedBuffer = result.warped.rgba.buffer.slice(
+          result.warped.rgba.byteOffset,
+          result.warped.rgba.byteOffset + result.warped.rgba.byteLength,
+        ) as ArrayBuffer;
+        transferables.push(warpedBuffer);
+      }
+
+      self.removeEventListener('securitypolicyviolation', onCsp);
+      (self as any).postMessage(
+        {
+          type: 'DETECT_RESULT',
+          requestId: msg.requestId,
+          ok: true,
+          loadMs,
+          outcome: result.outcome,
+          selection: result.selection,
+          workingQuad: result.workingQuad,
+          warped: result.warped
+            ? { width: result.warped.width, height: result.warped.height, buffer: warpedBuffer }
+            : null,
+          timingsMs: result.timingsMs,
+          diagnostics: result.diagnostics,
+          cspWarnings,
+        },
+        transferables,
+      );
+    })
+    .catch((err) => {
+      self.removeEventListener('securitypolicyviolation', onCsp);
+      (self as any).postMessage({
+        type: 'DETECT_ERROR',
+        requestId: msg.requestId,
+        ok: false,
+        error: {
+          code: (err && err.code) || 'WORKER_ERROR',
+          message: (err && err.message) || String(err),
+        },
+        cspWarnings,
+      });
+    });
+});

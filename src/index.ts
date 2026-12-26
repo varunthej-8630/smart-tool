@@ -16,6 +16,42 @@ export {
 } from './exif.js';
 
 export {
+  computeCandidateHeuristicScore,
+  computeInteriorAngles,
+  computeOppositeSideRatio,
+  computePerspectiveOutputSize,
+  computeQuadBboxIoU,
+  computeQuadCornerRmse,
+  countBoundaryTouches,
+  distance,
+  isAlreadyAlignedQuad,
+  isConvexQuad,
+  isFullFrameQuad,
+  isPointInsidePolygon,
+  isQuadMostlyContainedIn,
+  isSelfIntersectingQuad,
+  mapQuadFromProxyToWorking,
+  normalizeQuad,
+  orderQuadCorners,
+  polygonArea,
+  quadBoundingBox,
+  selectBestBoundaryCandidate,
+  type BoundaryOutcome,
+  type BoundarySelectionContext,
+  type BoundarySelectionResult,
+  type CandidateMetrics,
+  type Point2D,
+  type Quad,
+} from './geometry.js';
+
+export {
+  createBoundaryWorkerClient,
+  type BoundaryDetectionRunResult,
+  type BoundaryWorkerClient,
+  type BoundaryWorkerClientOptions,
+} from './geometry-client.js';
+
+export {
   compositeRgbaOntoWhite,
   computeScaledDimensions,
   DEFAULT_PROXY_MAX_EDGE,
@@ -66,6 +102,8 @@ export {
   validateImageInput,
   type ResolvedValidationLimits,
 } from './validation.js';
+
+export { createMatScope, withMatScope, type DisposableCvObject, type MatScope } from './worker/mat-guard.js';
 
 // Retained Milestone 1 compatibility spike API.
 export {
