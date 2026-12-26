@@ -16,6 +16,7 @@ export {
 } from './exif.js';
 
 export {
+  areSamePhysicalPage,
   computeCandidateHeuristicScore,
   computeInteriorAngles,
   computeOppositeSideRatio,

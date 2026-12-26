@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areSamePhysicalPage,
   computeInteriorAngles,
   computeOppositeSideRatio,
   computePerspectiveOutputSize,
@@ -154,6 +155,68 @@ describe('geometry helpers (M3)', () => {
     ];
     expect(isFullFrameQuad(full, 1000, 800, 0.92)).toBe(true);
     expect(isAlreadyAlignedQuad(full, 2)).toBe(true);
+  });
+  it('prevents an edge-leaked partial quad from vetoing a clean interior page quad', () => {
+    const cleanInterior = makeCandidate({
+      pass: 'otsu',
+      quad: [
+        { x: 150, y: 120 },
+        { x: 850, y: 140 },
+        { x: 830, y: 690 },
+        { x: 130, y: 680 },
+      ],
+      edgesTouching: 0,
+      edgeTouchCount: 0,
+      contrastScore: 0.95,
+      edgeGradientScore: 0.65,
+      heuristicScore: 0.879,
+    });
+    const edgeLeaked = makeCandidate({
+      pass: 'canny-tight',
+      quad: [
+        { x: 145, y: 118 },
+        { x: 852, y: 140 },
+        { x: 930, y: 798 },
+        { x: 95, y: 798 },
+      ],
+      edgesTouching: 1,
+      edgeTouchCount: 2,
+      contrastScore: 0.83,
+      edgeGradientScore: 0.50,
+      heuristicScore: 0.857,
+    });
+    const res = selectBestBoundaryCandidate([edgeLeaked, cleanInterior], {
+      width: 1000,
+      height: 800,
+      sharpnessVariance: 400,
+      confidenceThreshold: 0.65,
+    });
+    expect(res.outcome).toBe('warped');
+    expect(res.selectedPass).toBe('otsu');
+  });
+
+  it('merges duplicate detections of the same physical page across passes', () => {
+    const passA: Quad = [
+      { x: 150, y: 120 },
+      { x: 850, y: 130 },
+      { x: 840, y: 680 },
+      { x: 140, y: 675 },
+    ];
+    const passB: Quad = [
+      { x: 144, y: 108 },
+      { x: 856, y: 122 },
+      { x: 848, y: 686 },
+      { x: 136, y: 682 },
+    ];
+    expect(areSamePhysicalPage(passA, passB)).toBe(true);
+    const res = selectBestBoundaryCandidate(
+      [
+        makeCandidate({ pass: 'otsu', quad: passA, heuristicScore: 0.86 }),
+        makeCandidate({ pass: 'texture-otsu', quad: passB, heuristicScore: 0.84 }),
+      ],
+      { width: 1000, height: 800, sharpnessVariance: 400, confidenceThreshold: 0.65 },
+    );
+    expect(res.outcome).toBe('warped');
   });
 });
 

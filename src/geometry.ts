@@ -16,9 +16,17 @@ export type BoundaryOutcome =
   | 'no_crop_aligned'
   | 'fallback_original';
 
+export type DetectionPass =
+  | 'canny-normal'
+  | 'canny-tight'
+  | 'chroma'
+  | 'otsu'
+  | 'texture-otsu'
+  | 'grabcut';
+
 export interface CandidateMetrics {
   quad: Quad;
-  pass: 'canny-normal' | 'canny-tight' | 'chroma' | 'otsu';
+  pass: DetectionPass;
   area: number;
   areaRatio: number;
   interiorAnglesDeg: [number, number, number, number];
@@ -416,6 +424,38 @@ export function computeCandidateHeuristicScore(params: {
 }
 
 /**
+ * Checks whether two candidate quads represent the same physical page
+ * (e.g., same notebook detected by Canny, Otsu, texture-smoothed Otsu, or GrabCut
+ * with slight corner variance from curved edges or shadows).
+ */
+export function areSamePhysicalPage(a: Quad, b: Quad): boolean {
+  const iou = computeQuadBboxIoU(a, b);
+  if (iou > 0.78) return true;
+  if (iou < 0.58) return false;
+  let caX = 0;
+  let caY = 0;
+  let cbX = 0;
+  let cbY = 0;
+  for (let i = 0; i < 4; i++) {
+    caX += a[i]!.x;
+    caY += a[i]!.y;
+    cbX += b[i]!.x;
+    cbY += b[i]!.y;
+  }
+  caX /= 4;
+  caY /= 4;
+  cbX /= 4;
+  cbY /= 4;
+  const ba = quadBoundingBox(a);
+  const diag = Math.hypot(ba.maxX - ba.minX, ba.maxY - ba.minY) || 1;
+  const centroidShift = Math.hypot(caX - cbX, caY - cbY) / diag;
+  const areaA = polygonArea(a);
+  const areaB = polygonArea(b);
+  const areaRatio = Math.min(areaA, areaB) / Math.max(1, Math.max(areaA, areaB));
+  return centroidShift < 0.08 && areaRatio > 0.78;
+}
+
+/**
  * Deduplicates overlapping candidates, suppresses internal decorative borders enclosed
  * by a valid outer page, detects multiple-document / partial / ambiguous / non-document
  * cases, and selects either a safe crop quad or explicit fallback.
@@ -449,11 +489,29 @@ export function selectBestBoundaryCandidate(
     };
   }
 
-  // Deduplicate highly overlapping candidates across passes, keeping highest heuristic score.
-  const sorted = [...rawCandidates].sort((a, b) => b.heuristicScore - a.heuristicScore);
+  // Consistent ranking function used for deduplication, primary selection, AND runner-up ambiguity checks:
+  // Clean interior quads (`edgesTouching === 0`) and valid full-frame quads outrank edge-leaked partial quads.
+  // Frame-touching quads are NOT discarded — if no clean interior quad exists, they remain evaluated below
+  // for full-frame / incomplete-document handling.
+  const isEdgeLeakedPartial = (c: CandidateMetrics): boolean => {
+    if (isFullFrameQuad(c.quad, ctx.width, ctx.height, fullFrameAreaRatio)) return false;
+    return c.edgesTouching >= 1 && c.areaRatio < fullFrameAreaRatio;
+  };
+
+  const rankCompare = (a: CandidateMetrics, b: CandidateMetrics): number => {
+    const aLeaked = isEdgeLeakedPartial(a);
+    const bLeaked = isEdgeLeakedPartial(b);
+    if (aLeaked !== bLeaked) return aLeaked ? 1 : -1;
+    const scoreDiff = b.heuristicScore - a.heuristicScore;
+    if (Math.abs(scoreDiff) > 0.0001) return scoreDiff;
+    return b.contrastScore - a.contrastScore;
+  };
+
+  // Deduplicate detections of the same physical page across passes using consistent ranking.
+  const sorted = [...rawCandidates].sort(rankCompare);
   const deduped: CandidateMetrics[] = [];
   for (const cand of sorted) {
-    const dup = deduped.some((existing) => computeQuadBboxIoU(existing.quad, cand.quad) > 0.85);
+    const dup = deduped.some((existing) => areSamePhysicalPage(existing.quad, cand.quad));
     if (!dup) deduped.push(cand);
   }
 
@@ -477,10 +535,13 @@ export function selectBestBoundaryCandidate(
 
   // Suppress internal printed/decorative borders enclosed inside a valid outer document quad,
   // AND reject standalone internal boxes surrounded by printed page content.
+  // Never let an edge-leaked partial contour swallow a clean interior page boundary.
   const outerFiltered = deduped.filter((cand) => {
+    const candLeaked = isEdgeLeakedPartial(cand);
     const enclosing = deduped.find(
       (outer) =>
         outer !== cand &&
+        (!isEdgeLeakedPartial(outer) || candLeaked) &&
         isQuadMostlyContainedIn(cand.quad, outer.quad) &&
         outer.areaRatio <= 0.98 &&
         outer.minAngleDeg >= 45 &&
@@ -550,17 +611,8 @@ export function selectBestBoundaryCandidate(
     }
   }
 
-  // Prefer clean non-edge-touching outer quads over edge-leaked contours (unless full-frame).
-  // Example: on a curved notebook over a textured desk, `canny-tight` may merge into the bottom
-  // frame edge while `otsu` cleanly bounds the entire sheet inside the frame.
-  const rankedCandidates = [...outerFiltered].sort((a, b) => {
-    const aFull = isFullFrameQuad(a.quad, ctx.width, ctx.height, fullFrameAreaRatio);
-    const bFull = isFullFrameQuad(b.quad, ctx.width, ctx.height, fullFrameAreaRatio);
-    const aEdgeLeaked = a.edgesTouching >= 1 && !aFull && a.areaRatio < fullFrameAreaRatio;
-    const bEdgeLeaked = b.edgesTouching >= 1 && !bFull && b.areaRatio < fullFrameAreaRatio;
-    if (aEdgeLeaked !== bEdgeLeaked) return aEdgeLeaked ? 1 : -1;
-    return b.heuristicScore - a.heuristicScore;
-  });
+  // Consistent ranked list: clean interior/full-frame candidates always precede edge-leaked ones.
+  const rankedCandidates = [...outerFiltered].sort(rankCompare);
 
   const best = rankedCandidates[0]!;
   const angleValid = best.minAngleDeg >= 45 && best.maxAngleDeg <= 135;
@@ -654,16 +706,19 @@ export function selectBestBoundaryCandidate(
     };
   }
 
-  // Ambiguous competing candidates (non-nested, distinct IoU, nearly tied score).
-  if (outerFiltered.length >= 2) {
-    const runnerUp = outerFiltered[1]!;
-    const iou = computeQuadBboxIoU(best.quad, runnerUp.quad);
-    if (
-      runnerUp.areaRatio >= minAreaRatio &&
-      iou < 0.78 &&
-      !isQuadMostlyContainedIn(runnerUp.quad, best.quad) &&
-      best.heuristicScore - runnerUp.heuristicScore < 0.08
-    ) {
+  // Ambiguous competing candidates: compare `best` against genuinely competing candidates
+  // from the SAME `rankedCandidates` ordering. An edge-leaked partial quad cannot veto a clean
+  // interior page boundary, and duplicate detections of the same page are already merged above.
+  if (rankedCandidates.length >= 2) {
+    const bestLeaked = isEdgeLeakedPartial(best);
+    const runnerUp = rankedCandidates.slice(1).find((cand) => {
+      if (!bestLeaked && isEdgeLeakedPartial(cand)) return false;
+      if (cand.areaRatio < minAreaRatio) return false;
+      if (areSamePhysicalPage(cand.quad, best.quad)) return false;
+      if (isQuadMostlyContainedIn(cand.quad, best.quad)) return false;
+      return true;
+    });
+    if (runnerUp && best.heuristicScore - runnerUp.heuristicScore < 0.08) {
       warnings.push({
         code: 'LOW_CONFIDENCE_BOUNDARY',
         severity: 'warning',
@@ -677,7 +732,7 @@ export function selectBestBoundaryCandidate(
         areaRatio: best.areaRatio,
         cornerAngleValid: angleValid,
         contrastScore: best.contrastScore,
-        candidateCount: outerFiltered.length,
+        candidateCount: rankedCandidates.length,
         selectedPass: best.pass,
         warnings,
       };
