@@ -331,20 +331,18 @@ export function useDocumentImprover(
     if (cachedPdf) {
       pdfUrlRef.current = cachedPdf.url;
       setPdfUrl(cachedPdf.url);
-      setResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              selectedFilter: mode,
-              previewBlob: variant.blob,
-              previewMimeType: variant.mimeType,
-              previewWidth: variant.width,
-              previewHeight: variant.height,
-              pdfBlob: cachedPdf.blob,
-              pdfMeta: cachedPdf.meta,
-            }
-          : prev,
-      );
+      const next: ImproveResult = {
+        ...result,
+        selectedFilter: mode,
+        previewBlob: variant.blob,
+        previewMimeType: variant.mimeType,
+        previewWidth: variant.width,
+        previewHeight: variant.height,
+        pdfBlob: cachedPdf.blob,
+        pdfMeta: cachedPdf.meta,
+      };
+      setResult(next);
+      onResultRef.current?.(next);
       return;
     }
 
@@ -359,21 +357,19 @@ export function useDocumentImprover(
       cachedPdfsRef.current[mode] = { url: newPdfUrl, blob: built.pdfBlob, meta: built.pdfMeta };
       pdfUrlRef.current = newPdfUrl;
       setPdfUrl(newPdfUrl);
-      setResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              selectedFilter: mode,
-              previewBlob: variant.blob,
-              previewMimeType: variant.mimeType,
-              previewWidth: variant.width,
-              previewHeight: variant.height,
-              pdfBlob: built.pdfBlob,
-              pdfPageCount: built.pdfPageCount,
-              pdfMeta: built.pdfMeta,
-            }
-          : prev,
-      );
+      const next: ImproveResult = {
+        ...result,
+        selectedFilter: mode,
+        previewBlob: variant.blob,
+        previewMimeType: variant.mimeType,
+        previewWidth: variant.width,
+        previewHeight: variant.height,
+        pdfBlob: built.pdfBlob,
+        pdfPageCount: built.pdfPageCount,
+        pdfMeta: built.pdfMeta,
+      };
+      setResult(next);
+      onResultRef.current?.(next);
     } catch {
       // Keep the preview swapped; PDF build failure doesn't destroy the valid scan.
     } finally {

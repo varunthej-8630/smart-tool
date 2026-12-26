@@ -29,6 +29,9 @@ function serveSmartToolsAssets() {
     configureServer(server: { middlewares: { use: (fn: (req: any, res: any, next: any) => void) => void } }) {
       server.middlewares.use((req, res, next) => {
         res.setHeader('Content-Security-Policy', DEV_CSP);
+        if (req.url === '/' || req.url?.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-store');
+        }
         if (req.url && req.url.startsWith('/smart-tools/')) {
           const base = path.basename(req.url.replace('/smart-tools/', '').split('?')[0]);
           const target =

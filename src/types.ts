@@ -220,6 +220,38 @@ export interface PdfMetadataSummary {
   upscalingPrevented: boolean;
 }
 
+export interface EngineDiagnosticsSummary {
+  buildTag: string;
+  boundaryOutcome: string;
+  selectedPass: string | null;
+  heuristicConfidence: number;
+  areaRatio: number;
+  candidateCount: number;
+  passesExecuted: string[];
+  rejectionReason: string | null;
+  orientation: {
+    applied: boolean;
+    rotationDeg: 0 | 90 | 180 | 270;
+    axis: 'horizontal' | 'vertical' | 'ambiguous';
+    rawAxisRatio: number;
+    smearAxisRatio: number;
+    uprightConfidence: 'high' | 'medium' | 'low';
+    orientationUncertain: boolean;
+    reason: string;
+  } | null;
+  dewarp: {
+    applied: boolean;
+    bowRatio: number;
+    supportingCurves: number;
+    minJacobianY: number;
+    skipReason: string | null;
+  } | null;
+  enhancementProfile: EnhancementProfileKind;
+  enhancementApplied: boolean;
+  revertedByGuard: boolean;
+  guardViolations: string[];
+}
+
 export interface ImproveResult {
   status: QualityResultStatus;
   /** Always preserved reference to the untouched caller-supplied File or Blob. */
@@ -240,6 +272,8 @@ export interface ImproveResult {
   selectedFilter?: ScanFilterMode;
   /** Enhancement profile selected automatically for the Enhanced variant. */
   enhancementProfile?: EnhancementProfileKind;
+  /** Optional developer diagnostics explaining geometry, orientation, and fallback decisions. */
+  diagnostics?: EngineDiagnosticsSummary;
   detectedQuad: NormalizedPoint[] | null;
   confidence: ConfidenceReport;
   warnings: SmartToolsWarning[];

@@ -110,6 +110,8 @@ export function App(): React.ReactElement {
       normalBytes: lastResult.variants?.normal?.blob.size ?? null,
       enhancedAvailable: Boolean(lastResult.variants?.enhanced?.available),
       enhancedBytes: lastResult.variants?.enhanced?.blob.size ?? null,
+      detectedQuad: lastResult.detectedQuad,
+      diagnostics: lastResult.diagnostics ?? null,
       warnings: lastResult.warnings.map((w) => w.code),
       timingsMs: lastResult.timingsMs,
       deviceClass: capabilities.deviceClass,

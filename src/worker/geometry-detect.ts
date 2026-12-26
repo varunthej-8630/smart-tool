@@ -120,6 +120,7 @@ function measureBoundarySupport(
   gray: Uint8Array,
   w: number,
   h: number,
+  excludeBands?: { top: number; bottom: number },
 ): {
   edgeGradientScore: number;
   contrastScore: number;
@@ -253,7 +254,11 @@ function measureBoundarySupport(
   ];
 
   // Sample exterior luminance baseline to check if a bright neutral paper continues outside.
-  for (let y = 4; y < h - 4; y += stepOut) {
+  // Exclude detected white scanner-app header/footer bars so artificial margins never masquerade
+  // as surrounding document paper (which falsely rejected real laminated ID cards as internal boxes).
+  const yMinOut = Math.max(4, excludeBands?.top ?? 0);
+  const yMaxOut = Math.min(h - 4, h - (excludeBands?.bottom ?? 0));
+  for (let y = yMinOut; y < yMaxOut; y += stepOut) {
     for (let x = 4; x < w - 4; x += stepOut) {
       if (isPointInsidePolygon({ x, y }, expandedQuad)) continue;
       const gIdx = y * w + x;
@@ -433,7 +438,7 @@ function detectScannerBorderMask(
   w: number,
   h: number,
 ): { top: number; bottom: number } {
-  const isNearWhiteRow = (y: number): boolean => {
+  const rowWhiteFraction = (y: number): number => {
     let white = 0;
     let total = 0;
     const step = Math.max(1, Math.floor(w / 120));
@@ -447,8 +452,9 @@ function detectScannerBorderMask(
       if (l >= 232 && c <= 22) white++;
       total++;
     }
-    return total > 0 && white / total >= 0.80;
+    return total > 0 ? white / total : 0;
   };
+  const isNearWhiteRow = (y: number): boolean => rowWhiteFraction(y) >= 0.80;
 
   const maxTop = Math.floor(h * 0.08);
   const maxBot = Math.floor(h * 0.12);
@@ -456,11 +462,28 @@ function detectScannerBorderMask(
   while (top < maxTop && isNearWhiteRow(top)) top++;
   let bottom = 0;
   while (bottom < maxBot && isNearWhiteRow(h - 1 - bottom)) bottom++;
-  // Ignore tiny 1-2 px white edges or genuine full-frame white documents.
-  return {
-    top: top >= 3 ? top : 0,
-    bottom: bottom >= 3 ? bottom : 0,
-  };
+
+  // Confirm the strip is a real scanner border sitting above/below non-white scene/fabric,
+  // NOT blank white margins of an already-clean full-frame white document.
+  if (top >= 3) {
+    const insideWhite = Math.max(
+      rowWhiteFraction(Math.min(h - 1, top + 1)),
+      rowWhiteFraction(Math.min(h - 1, top + 3)),
+    );
+    if (insideWhite >= 0.65) top = 0;
+  } else {
+    top = 0;
+  }
+  if (bottom >= 3) {
+    const insideWhite = Math.max(
+      rowWhiteFraction(Math.max(0, h - 2 - bottom)),
+      rowWhiteFraction(Math.max(0, h - 4 - bottom)),
+    );
+    if (insideWhite >= 0.65) bottom = 0;
+  } else {
+    bottom = 0;
+  }
+  return { top, bottom };
 }
 
 /**
@@ -555,7 +578,7 @@ function extractCandidatesFromBinary(
   w: number,
   h: number,
   out: CandidateMetrics[],
-  opts?: { allowHullLineFit?: boolean },
+  opts?: { allowHullLineFit?: boolean; excludeBands?: { top: number; bottom: number } },
 ): void {
   const frameArea = w * h;
   const allowHullLineFit = opts?.allowHullLineFit ?? false;
@@ -650,7 +673,14 @@ function extractCandidatesFromBinary(
           h,
           Math.max(4, Math.round(Math.min(w, h) * 0.015)),
         );
-        const support = measureBoundarySupport(matchedQuad, proxyRgba, grayData, w, h);
+        const support = measureBoundarySupport(
+          matchedQuad,
+          proxyRgba,
+          grayData,
+          w,
+          h,
+          opts?.excludeBands,
+        );
 
         const heuristicScore = computeCandidateHeuristicScore({
           areaRatio,
@@ -814,6 +844,18 @@ export function detectAndWarpDocument(
     const median = computeMedianGray(grayData);
     const closeKernel = detectScope.track(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5)));
     const dilateKernel = detectScope.track(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3)));
+    // Detect thin pure-white scanner-app header/footer bars (e.g. "Scanned with ...") ONCE
+    // and exclude them consistently across Canny, Otsu, and exterior paper continuity checks.
+    const borderBars = detectScannerBorderMask(proxy.rgba, proxy.width, proxy.height);
+    const maskBorderBands = (mat: any) => {
+      if (borderBars.top <= 0 && borderBars.bottom <= 0) return;
+      const d = mat.data as Uint8Array;
+      if (borderBars.top > 0) d.fill(0, 0, Math.min(d.length, borderBars.top * proxy.width));
+      if (borderBars.bottom > 0) {
+        const start = Math.max(0, (proxy.height - borderBars.bottom) * proxy.width);
+        d.fill(0, start, d.length);
+      }
+    };
 
     // --- Pass A1: Primary adaptive Canny ---
     passesExecuted.push('canny-normal');
@@ -821,10 +863,13 @@ export function detectAndWarpDocument(
     const low1 = Math.max(15, Math.min(100, Math.round(median * 0.55)));
     const high1 = Math.max(low1 + 35, Math.min(220, Math.round(median * 1.35)));
     cv.Canny(blurred, edgesNormal, low1, high1);
+    maskBorderBands(edgesNormal);
     const closedNormal = detectScope.track(new cv.Mat());
     cv.morphologyEx(edgesNormal, closedNormal, cv.MORPH_CLOSE, closeKernel);
     cv.dilate(closedNormal, closedNormal, dilateKernel);
-    extractCandidatesFromBinary(cv, closedNormal, 'canny-normal', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates);
+    extractCandidatesFromBinary(cv, closedNormal, 'canny-normal', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates, {
+      excludeBands: borderBars,
+    });
 
     // --- Pass A2: Tighter Canny (helps subtle white-on-light & soft edges) ---
     const strongCandidate = rawCandidates.some((c) => c.heuristicScore >= confidenceThreshold + 0.12 && c.areaRatio >= 0.25);
@@ -832,10 +877,13 @@ export function detectAndWarpDocument(
       passesExecuted.push('canny-tight');
       const edgesTight = detectScope.track(new cv.Mat());
       cv.Canny(blurred, edgesTight, 12, 42);
+      maskBorderBands(edgesTight);
       const closedTight = detectScope.track(new cv.Mat());
       cv.morphologyEx(edgesTight, closedTight, cv.MORPH_CLOSE, closeKernel);
       cv.dilate(closedTight, closedTight, dilateKernel);
-      extractCandidatesFromBinary(cv, closedTight, 'canny-tight', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates);
+      extractCandidatesFromBinary(cv, closedTight, 'canny-tight', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates, {
+        excludeBands: borderBars,
+      });
     }
 
     // --- Pass B1: Color-distance segmentation from border median (handles patterned/colored desks & shadows) ---
@@ -868,32 +916,23 @@ export function detectAndWarpDocument(
       const cleaned = detectScope.track(new cv.Mat());
       cv.morphologyEx(chromaMat, cleaned, cv.MORPH_OPEN, openKernel);
       cv.morphologyEx(cleaned, cleaned, cv.MORPH_CLOSE, openKernel);
+      maskBorderBands(cleaned);
       extractCandidatesFromBinary(cv, cleaned, 'chroma', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates, {
         allowHullLineFit: true,
+        excludeBands: borderBars,
       });
 
       // --- Pass B2: Otsu luminance thresholding (handles grayscale/shadowed scenes & laminated IDs) ---
       passesExecuted.push('otsu');
       const otsu = detectScope.track(new cv.Mat());
       cv.threshold(blurred, otsu, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
-      // Mask out pure-white scanner-app header/footer bars during contour extraction ONLY
-      // so footer strips cannot merge with or distract from the actual document/card inside.
-      const borderBars = detectScannerBorderMask(proxy.rgba, proxy.width, proxy.height);
-      if (borderBars.top > 0 || borderBars.bottom > 0) {
-        const od = otsu.data as Uint8Array;
-        if (borderBars.top > 0) {
-          od.fill(0, 0, Math.min(od.length, borderBars.top * proxy.width));
-        }
-        if (borderBars.bottom > 0) {
-          const start = Math.max(0, (proxy.height - borderBars.bottom) * proxy.width);
-          od.fill(0, start, od.length);
-        }
-      }
+      maskBorderBands(otsu);
       const otsuClean = detectScope.track(new cv.Mat());
       cv.morphologyEx(otsu, otsuClean, cv.MORPH_OPEN, openKernel);
       cv.morphologyEx(otsuClean, otsuClean, cv.MORPH_CLOSE, openKernel);
       extractCandidatesFromBinary(cv, otsuClean, 'otsu', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates, {
         allowHullLineFit: true,
+        excludeBands: borderBars,
       });
 
       // --- Pass C: Texture-resistant median/bilateral smoothing + Otsu (suppresses mesh desks, wood grain, cloth) ---
@@ -912,12 +951,14 @@ export function detectAndWarpDocument(
         cv.bilateralFilter(med, bilat, 9, 60, 60);
         const texOtsu = detectScope.track(new cv.Mat());
         cv.threshold(bilat, texOtsu, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
+        maskBorderBands(texOtsu);
         const texOpenK = detectScope.track(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(9, 9)));
         const texClean = detectScope.track(new cv.Mat());
         cv.morphologyEx(texOtsu, texClean, cv.MORPH_OPEN, texOpenK);
         cv.morphologyEx(texClean, texClean, cv.MORPH_CLOSE, texOpenK);
         extractCandidatesFromBinary(cv, texClean, 'texture-otsu', proxy.rgba, grayData, proxy.width, proxy.height, rawCandidates, {
           allowHullLineFit: true,
+          excludeBands: borderBars,
         });
       }
 

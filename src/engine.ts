@@ -393,6 +393,44 @@ export function createSmartToolsEngine(config: SmartToolsEngineConfig): SmartToo
       },
       selectedFilter,
       enhancementProfile,
+      diagnostics: {
+        buildTag: 'scanner-v2',
+        boundaryOutcome: pipelineRes.boundary.outcome,
+        selectedPass: pipelineRes.boundary.selection.selectedPass,
+        heuristicConfidence: pipelineRes.boundary.selection.heuristicConfidence,
+        areaRatio: pipelineRes.boundary.selection.areaRatio,
+        candidateCount: pipelineRes.boundary.selection.candidateCount,
+        passesExecuted: pipelineRes.boundary.diagnostics.passesExecuted,
+        rejectionReason:
+          pipelineRes.boundary.outcome === 'fallback_original'
+            ? (pipelineRes.boundary.selection.warnings[0]?.message ?? 'Boundary confidence too low.')
+            : null,
+        orientation: pipelineRes.orientation
+          ? {
+              applied: pipelineRes.orientation.applied,
+              rotationDeg: pipelineRes.orientation.rotationDeg,
+              axis: pipelineRes.orientation.axis,
+              rawAxisRatio: pipelineRes.orientation.rawAxisRatio,
+              smearAxisRatio: pipelineRes.orientation.smearAxisRatio,
+              uprightConfidence: pipelineRes.orientation.uprightConfidence,
+              orientationUncertain: pipelineRes.orientation.orientationUncertain,
+              reason: pipelineRes.orientation.reason,
+            }
+          : null,
+        dewarp: pipelineRes.dewarp
+          ? {
+              applied: pipelineRes.dewarp.applied,
+              bowRatio: pipelineRes.dewarp.bowRatio,
+              supportingCurves: pipelineRes.dewarp.supportingCurves,
+              minJacobianY: pipelineRes.dewarp.minJacobianY,
+              skipReason: pipelineRes.dewarp.skipReason,
+            }
+          : null,
+        enhancementProfile,
+        enhancementApplied,
+        revertedByGuard: pipelineRes.enhancement?.revertedByGuard ?? false,
+        guardViolations: (pipelineRes.enhancement?.guardResult?.violations ?? []).map((v) => v.code),
+      },
       detectedQuad: pipelineRes.boundary.selection.normalizedQuad,
       confidence: {
         overall: pipelineRes.boundary.selection.heuristicConfidence,
