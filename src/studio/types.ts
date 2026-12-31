@@ -71,46 +71,6 @@ export interface PdfOptimizeResult {
   durationMs: number;
 }
 
-export type SignatureStatus =
-  | 'valid_trusted'
-  | 'valid_untrusted'
-  | 'invalid'
-  | 'modified'
-  | 'unable_to_verify';
-
-export interface SignatureFieldReport {
-  fieldName: string;
-  status: SignatureStatus;
-  statusLabel: string;
-  signerName: string | null;
-  issuerName: string | null;
-  serialNumberHex: string | null;
-  signingTime: string | null;
-  certNotBefore: string | null;
-  certNotAfter: string | null;
-  isExpired: boolean;
-  digestAlgorithm: string | null;
-  signatureAlgorithm: string | null;
-  byteRange: [number, number, number, number] | null;
-  coversWholeDocument: boolean;
-  cryptographicallyValid: boolean | null;
-  trustEstablished: boolean;
-  reason: string | null;
-  location: string | null;
-  details: string[];
-}
-
-export interface SignatureValidationReport {
-  fileName: string;
-  fileSizeBytes: number;
-  signatureCount: number;
-  visibleSignatureHint: boolean;
-  overallStatus: SignatureStatus | 'no_signatures';
-  signatures: SignatureFieldReport[];
-  limitations: string[];
-  durationMs: number;
-}
-
 export type IdCopyLayoutMode = 'side-by-side' | 'vertical' | 'front-only' | 'back-only';
 
 export interface IdCopyExportOptions extends Partial<StudioLayoutConfig> {

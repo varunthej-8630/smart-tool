@@ -48,3 +48,9 @@ Printed A4, handwritten notebooks (unseen), curved/open-book pages, certificates
   - `responsiveOverflow`: `0` px at `320`, `360`, `390`, `1280` px
   - All 6 tools tested end-to-end with sample synthetic outputs saved under gitignored `.tmp/studio-samples/` and screenshots visually inspected under `.tmp/studio-screenshots/`.
 - Full M1–M5 + ID + real-world benchmark regression suite (`verify:browser`, `verify:m2`, `verify:m3`, `verify:m4`, `verify:m4.1`, `verify:m5`, `verify:id`, `benchmark:real`): **ALL PASSED**.
+
+## UI/UX Redesign & Signature Validator Removal (2027-01-01)
+- `npm run typecheck`: PASS (`0` errors)
+- `npm run demo:build`: PASS (`dist/studio/index.js` reduced to `25.23 KB` after removing `pdf-signatures.ts`)
+- `npm test`: **9/9 files, 86/86 tests PASS** (Signature Validator unit block removed; signed-PDF derivative guard in `pdf-optimizer.ts` still tested)
+- `node scripts/verify-studio-browser.mjs`: **PASS** (all 5 tools, quick-switcher pill nav, keyboard shortcuts `4` & `Esc`, DOM absence of Signature Validator, `cspViolations: []`, `externalRequests: []`, `0` px overflow at `320`, `360`, `390`, `1280` px)

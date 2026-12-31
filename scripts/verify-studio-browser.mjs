@@ -381,23 +381,8 @@ try {
   const optSize = fs.statSync(path.join(sampleDir, 'out-optimized.pdf')).size;
   report.tools.optimizer = { passed: optSize < origBig, originalBytes: origBig, optimizedBytes: optSize, reductionPct: Number((((origBig - optSize) / origBig) * 100).toFixed(1)) };
 
-  // 4. Test Signature Validator (genuine RSA-SHA256 CMS -> valid_untrusted)
-  await page.click('button:has-text("All tools")');
-  await page.click('[data-tool-card="signatures"]');
-  await page.waitForSelector('h1:has-text("Signature Validator")');
-  await page.setInputFiles('input[type="file"]', signedPdfPath);
-  await page.waitForSelector('text=Demo Synthetic Signer', { timeout: 15000 });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(shotDir, '06-signature-validator.png'), fullPage: true });
-  const sigText = await page.locator('.st-panel').nth(1).innerText();
-  report.tools.signatures = {
-    passed: /untrusted|unknown|valid/i.test(sigText) && /trust|revocation/i.test(sigText) && !/legally valid & trusted/i.test(sigText),
-    containsHonestDisclaimer: /offline|revocation|trust/i.test(sigText),
-  };
-
-  // 5. Test ID Copy Maker
-  await page.click('button:has-text("All tools")');
-  await page.click('[data-tool-card="id-copy"]');
+  // 4. Test ID Copy Maker (using quick-switcher nav pill directly!)
+  await page.locator('.st-header-inner .st-nav-pill:has-text("ID Copy")').click();
   await page.waitForSelector('h1:has-text("ID Copy Maker")');
   const idInputs = page.locator('input[type="file"]');
   await idInputs.nth(0).setInputFiles(idFrontPath);
@@ -406,23 +391,22 @@ try {
   await page.click('button:has-text("Create ID Copy PDF")');
   await page.waitForSelector('a:has-text("Download PDF")', { timeout: 25000 });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(shotDir, '07-id-copy.png'), fullPage: true });
+  await page.screenshot({ path: path.join(shotDir, '06-id-copy.png'), fullPage: true });
   const dlIdPromise = page.waitForEvent('download');
   await page.click('a:has-text("Download PDF")');
   const dlId = await dlIdPromise;
   await dlId.saveAs(path.join(sampleDir, 'out-id-copy.pdf'));
   report.tools.idCopy = { passed: true, outPdfBytes: fs.statSync(path.join(sampleDir, 'out-id-copy.pdf')).size };
 
-  // 6. Test Photo Collage Sheet (5 photos on 4-up -> 2 pages)
-  await page.click('button:has-text("All tools")');
-  await page.click('[data-tool-card="collage"]');
+  // 5. Test Photo Collage Sheet (5 photos on 4-up -> 2 pages) via keyboard shortcut '4'
+  await page.keyboard.press('4');
   await page.waitForSelector('h1:has-text("Photo Collage Sheet")');
   await page.setInputFiles('input[type="file"]', photoFiles);
   await page.waitForSelector('text=2 page(s)', { timeout: 15000 });
   await page.click('button:has-text("Export Photo Sheet PDF")');
   await page.waitForSelector('a:has-text("Download PDF")', { timeout: 25000 });
   await page.waitForTimeout(600);
-  await page.screenshot({ path: path.join(shotDir, '08-photo-collage.png'), fullPage: true });
+  await page.screenshot({ path: path.join(shotDir, '07-photo-collage.png'), fullPage: true });
   const dlColPromise = page.waitForEvent('download');
   await page.click('a:has-text("Download PDF")');
   const dlCol = await dlColPromise;
@@ -430,9 +414,8 @@ try {
   const colDoc = await PDFDocument.load(fs.readFileSync(path.join(sampleDir, 'out-photo-collage.pdf')));
   report.tools.collage = { passed: colDoc.getPageCount() === 2, pageCount: colDoc.getPageCount(), outPdfBytes: fs.statSync(path.join(sampleDir, 'out-photo-collage.pdf')).size };
 
-  // 7. Test PDF Utilities (Merge 2 PDFs -> 4 pages)
-  await page.click('button:has-text("All tools")');
-  await page.click('[data-tool-card="utilities"]');
+  // 6. Test PDF Utilities (Merge 2 PDFs -> 4 pages) via quick-switcher nav pill
+  await page.locator('.st-header-inner .st-nav-pill:has-text("PDF Tools")').click();
   await page.waitForSelector('h1:has-text("PDF Utilities")');
   await page.locator('.st-seg button:has-text("Merge PDFs")').click();
   await page.setInputFiles('input[type="file"]', [pdfAPath, pdfBPath]);
@@ -440,13 +423,21 @@ try {
   await page.locator('.st-panel:nth-of-type(2) button.st-btn-primary').click();
   await page.waitForSelector('a:has-text("Download PDF")', { timeout: 20000 });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(shotDir, '09-pdf-utilities.png'), fullPage: true });
+  await page.screenshot({ path: path.join(shotDir, '08-pdf-utilities.png'), fullPage: true });
   const dlUtilPromise = page.waitForEvent('download');
   await page.click('a:has-text("Download PDF")');
   const dlUtil = await dlUtilPromise;
   await dlUtil.saveAs(path.join(sampleDir, 'out-merged.pdf'));
   const utilDoc = await PDFDocument.load(fs.readFileSync(path.join(sampleDir, 'out-merged.pdf')));
   report.tools.utilities = { passed: utilDoc.getPageCount() === 4, pageCount: utilDoc.getPageCount(), outPdfBytes: fs.statSync(path.join(sampleDir, 'out-merged.pdf')).size };
+
+  // Ensure Signature Validator concept is completely absent from DOM
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-tool-card="scanner"]');
+  const bodyText = await page.locator('body').innerText();
+  if (/signature validator/i.test(bodyText)) {
+    throw new Error('Signature Validator text still present on dashboard!');
+  }
 
   report.cspViolations = await page.evaluate(() => window.__cspViolations);
 } finally {
@@ -469,4 +460,4 @@ if (
 ) {
   process.exit(1);
 }
-console.log('STUDIO BROWSER VERIFICATION PASSED (all 6 tools, strict CSP, zero external requests, responsive 320-1280px).');
+console.log('STUDIO BROWSER VERIFICATION PASSED (all 5 tools, quick-switcher, shortcuts, strict CSP, zero external requests, responsive 320-1280px).');

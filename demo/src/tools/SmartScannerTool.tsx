@@ -229,7 +229,7 @@ export function SmartScannerTool() {
             {busy && <div className="st-scan-sweep" aria-hidden="true" />}
             {!busy && result === null && (
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} aria-hidden="true">
-                <path d="M4,14 L4,4 L14,4 M86,4 L96,4 L96,14 M96,86 L96,96 L86,96 M14,96 L4,96 L4,86" fill="none" stroke="rgba(129,140,248,0.85)" strokeWidth="1.2" />
+                <path d="M4,14 L4,4 L14,4 M86,4 L96,4 L96,14 M96,86 L96,96 L86,96 M14,96 L4,96 L4,86" fill="none" stroke="rgba(45,212,191,0.9)" strokeWidth="1.2" />
               </svg>
             )}
           </div>

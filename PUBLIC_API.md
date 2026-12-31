@@ -63,12 +63,6 @@
   - Preserves text/vectors/page sizes.
   - Blocks silent modification of signed PDFs unless `allowSignedDerivative: true`, labeling the output as a derivative copy.
 
-### Signature Validator (`pdf-signatures.ts`)
-- `validatePdfSignatures(pdfBytes: Uint8Array, fileName?: string): Promise<SignatureValidationReport>`
-  - Read-only `ByteRange` + ASN.1 DER/CMS + Web Crypto (`RSASSA-PKCS1-v1_5`) inspection.
-  - Honest statuses: `'valid_trusted' | 'valid_untrusted' | 'invalid' | 'modified' | 'unable_to_verify' | 'no_signatures'`.
-  - Offline verification never sets `trustEstablished: true` without an explicit root trust store and never checks CRL/OCSP revocation.
-
 ### ID Copy Maker (`id-copy.ts`)
 - `buildIdCopyPdf(front, back, options: IdCopyExportOptions): Promise<IdCopyBuildResult>`
   - Layouts: `'side-by-side' | 'vertical' | 'front-only' | 'back-only'`, `copies: 1–4`, paper sizes, borders, and cut guides.

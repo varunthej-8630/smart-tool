@@ -11,7 +11,7 @@
 | `@printhub/smart-tools` | none (uses lazy OpenCV worker) | Core engine (`createSmartToolsEngine`), validation, EXIF normalization, capability detection, types. |
 | `@printhub/smart-tools/pdf` | `pdf-lib` | Lazy print-ready PDF builder (`buildPrintReadyPdf`, `computePdfPageLayout`). |
 | `@printhub/smart-tools/react` | optional peer `react`, `react-dom` (17/18/19) | One-click `<DocumentImprover />` React component + `@printhub/smart-tools/react/styles.css`. |
-| `@printhub/smart-tools/studio` | `pdf-lib` | Headless Studio modules: PDF Optimizer, Signature Validator, ID Copy Maker, Photo Collage Sheet, PDF Utilities, Print Layout helpers. |
+| `@printhub/smart-tools/studio` | `pdf-lib` | Headless Studio modules: PDF Optimizer, ID Copy Maker, Photo Collage Sheet, PDF Utilities, Print Layout helpers. |
 
 > `lucide-react` and `pdfjs-dist` are **devDependencies** used only by the standalone `demo/` app. They are not required by library consumers unless you also want to render live PDF canvas previews.
 
@@ -96,7 +96,6 @@ export function ScanStep({ file, onApproved }: { file: File; onApproved: (pdf: B
 import {
   analyzePdfForOptimization,
   optimizePdfBytes,
-  validatePdfSignatures,
   buildIdCopyPdf,
   buildPhotoCollagePdf,
   mergePdfBytes,

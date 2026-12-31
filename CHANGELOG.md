@@ -22,7 +22,14 @@
 - **`a6fcba9`** — M1: Verified OpenCV worker spike baseline (strict CSP, 5 patches, zero warnings).
 
 ## DocPrep Studio Standalone Build (2026-12-26)
-- Added `@printhub/smart-tools/studio` headless export (`src/studio/`): print-layout helpers, PDF Optimizer (vector-safe, signed-PDF guard), Signature Validator (read-only ByteRange + ASN.1 DER/CMS + Web Crypto), ID Copy Maker, Photo Collage Sheet (2/4/6/8/9/12 multi-page), and PDF Utilities (Merge, Split/Extract, Reorder, Rotate, Delete, Images→PDF).
+- Added `@printhub/smart-tools/studio` headless export (`src/studio/`): print-layout helpers, PDF Optimizer (vector-safe, signed-PDF guard), ID Copy Maker, Photo Collage Sheet (2/4/6/8/9/12 multi-page), and PDF Utilities (Merge, Split/Extract, Reorder, Rotate, Delete, Images→PDF).
+
+## UI/UX Redesign & Signature Validator Removal (2027-01-01, local only — not pushed)
+- Removed `SignatureValidatorTool.tsx`, `src/studio/pdf-signatures.ts`, its export from `src/studio/index.ts`, its types from `src/studio/types.ts`, and its dedicated unit/browser tests. (`pdf-optimizer.ts` retains its minimal internal read-only `/ByteRange` guard so optimizing a signed PDF still warns before creating a derivative copy.)
+- Redesigned `DocPrep Studio` UI & UX (`demo/src/studio.css`, `demo/src/App.tsx`, `demo/index.html`):
+  - Replaced indigo-on-grey card grid with a warm archival paper (`#F6F4EF`) + deep obsidian-teal (`#0F766E`) + coral (`#D95B38`) editorial print-studio theme (plus matte graphite `#0D1012` + luminous teal `#2DD4BF` dark mode).
+  - Asymmetric **bento home hub**: featured dark-teal Smart Scanner spotlight card with CSS before/after scan art + 2×2 companion tool grid + 3-column trust strip.
+  - Added persistent **5-tool quick-switcher pill nav** (desktop header & mobile scrollable rail), **keyboard shortcuts** (`1`–`5` to jump to tools, `Esc` to return home), sticky right-hand tool control panel, tactile dropzones, and subtle entrance transitions (`prefers-reduced-motion` safe).
 - Replaced `demo/src/App.tsx` with the 6-tool `DocPrep Studio` dashboard (light/dark theme, hash routing, breadcrumbs, responsive `320`–`1280` px, real-stage animations, lazy `pdfjs-dist` viewer using self-hosted `/smart-tools/pdf.worker.mjs`).
 - Moved `lucide-react` to `devDependencies` so library runtime deps remain strictly `pdf-lib` only.
 - Fixed `ReadonlyArray` syntax in `src/studio/pdf-utilities.ts` and single-row segmented control width in `demo/src/tools/SmartScannerTool.tsx`.

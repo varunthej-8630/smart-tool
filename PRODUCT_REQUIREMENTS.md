@@ -45,7 +45,7 @@ Convert ordinary smartphone photographs of physical papers, documents, notebooks
 | ID | Requirement | Status |
 |---|---|---|
 | DS-F1 | Smart PDF Optimizer (analyze, `small`/`balanced`/`print`, vector-safe, signed PDF derivative warning) | COMPLETE |
-| DS-F2 | Read-only PDF Signature Validator (`ByteRange` + ASN.1 DER/CMS + Web Crypto, 5 honest statuses, offline disclaimers) | COMPLETE |
+| DS-F2 | Read-only PDF Signature Validator | REMOVED (2027-01-01 per user request) |
 | DS-F3 | ID Copy Maker (`side-by-side`, `vertical`, `front-only`, `back-only`, 1–4 copies, cut guides, borders) | COMPLETE |
 | DS-F4 | Photo Collage & Print Sheet Maker (`2/4/6/8/9/12`, `fit`/`crop`, reorder, multi-page PDF) | COMPLETE |
 | DS-F5 | PDF Utilities (merge, split/extract ranges, reorder, rotate, delete, images → PDF) | COMPLETE |

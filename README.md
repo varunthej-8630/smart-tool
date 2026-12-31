@@ -1,6 +1,6 @@
 # DocPrep Studio (`@printhub/smart-tools`)
 
-**Smart Document & Print Preparation Studio** — a standalone, privacy-first, 100% local browser toolkit for scanning, optimizing, inspecting signatures, laying out ID copies, building photo print sheets, and organizing PDFs.
+**Smart Document & Print Preparation Studio** — a standalone, privacy-first, 100% local browser toolkit for scanning, optimizing, laying out ID copies, building photo print sheets, and organizing PDFs.
 
 > **Zero uploads. Zero paid AI APIs. Zero backend or database. Zero `'unsafe-eval'`.**  
 > Every operation runs locally inside the browser using patched WebAssembly OpenCV, Web Crypto, `pdf-lib`, and `pdfjs-dist`.
@@ -26,27 +26,23 @@
 
 ## Included Tools (DocPrep Studio)
 
-The standalone web app in [`demo/`](./demo) provides six dedicated tools behind a clean light/dark dashboard (responsive from `320 px` mobile to desktop):
+The standalone web app in [`demo/`](./demo) provides five dedicated tools in a warm-paper & deep-teal editorial workspace with light/dark mode, a persistent quick-switcher nav bar, keyboard shortcuts (`1`–`5` and `Esc`), and full responsiveness from `320 px` mobile to desktop:
 
-1. **Smart Scanner**
+1. **Smart Scanner** *(Featured Spotlight)*
    - Validates JPEG/PNG magic bytes, safely parses dimensions, normalizes all 8 EXIF orientations, detects document boundaries (multi-pass OpenCV + M4.1 internal-box protection), removes surrounding background, corrects perspective and conservative page curvature, and handles sideways layouts with honest `ORIENTATION_UNVERIFIED` warnings.
    - Generates **Normal** (rectified original colours) and **Enhanced** (`scan-clean`, `id-safe`, or `gentle-safe`) variants from a single geometry pass — switching filters never reruns OpenCV.
    - Includes Wipe comparison, Side-by-Side view, live PDF preview, Keep Original safety action, and multi-image batch PDF export.
 2. **PDF Optimizer**
-   - Inspects file size, page count, dimensions, embedded image streams, and digital signature presence.
+   - Inspects file size, page count, dimensions, and embedded image streams.
    - Three profiles: **Small file**, **Balanced**, and **Print quality**.
    - Recompresses oversized JPEG (`/DCTDecode`) XObjects **in place** without full-page rasterization, preserving selectable text and vectors.
-   - Flags digitally signed PDFs and blocks silent modification unless the user explicitly chooses to create a labeled derivative copy.
-3. **Signature Validator** (Read-Only)
-   - Parses PDF `/ByteRange` and ASN.1 DER/CMS `SignedData` structures and checks cryptographic signatures (`RSASSA-PKCS1-v1_5`) offline via Web Crypto.
-   - Reports honest statuses: `valid_trusted`, `valid_untrusted`, `invalid`, `modified`, `unable_to_verify`, or `no_signatures`.
-   - Clearly states offline limitations: no built-in CA root trust store (e.g., CCA India / Adobe AATL) and no live CRL/OCSP revocation checks. Never fakes a "legally trusted" green tick.
-4. **ID Copy Maker**
+   - Guards against silent modification of digitally signed PDFs unless the user explicitly opts to create a derivative copy.
+3. **ID Copy Maker**
    - Combines front and back ID card photos onto one sheet with automatic boundary cropping and `id-safe` enhancement.
    - Supports **Side-by-side**, **Vertical**, **Front only**, and **Back only** layouts, `1–4` copies per sheet, paper size/orientation options, optional borders, and corner cut guides.
-5. **Photo Collage & Print Sheet Maker**
+4. **Photo Collage & Print Sheet Maker**
    - Supports JPEG, PNG, and WebP multi-upload, drag/arrow reordering, presets **`2`, `4`, `6`, `8`, `9`, `12`**, **`fit`** (no crop) or **`crop`** (cover-centered) modes, margins, spacing, borders, cut guides, and multi-page PDF export.
-6. **PDF Utilities**
+5. **PDF Utilities**
    - **Merge PDFs**, **Split / Extract** page ranges (`1-3, 5`), **Reorder / Rotate / Delete** individual pages, and **Images → PDF** with live offline preview.
 
 ---
@@ -59,7 +55,7 @@ The standalone web app in [`demo/`](./demo) provides six dedicated tools behind 
 | `@printhub/smart-tools/pdf` | `pdf-lib` | `buildPrintReadyPdf`, `computePdfPageLayout`, `resolvePdfPageMode`, `PAPER_SIZES_PT`, `DEFAULT_PDF_MARGIN_PT` |
 | `@printhub/smart-tools/react` | Optional peer `react` / `react-dom` (17/18/19) | `<DocumentImprover />` one-click component & `useDocumentImprover()` hook |
 | `@printhub/smart-tools/react/styles.css` | — | External CSP-safe stylesheet (`style-src 'self'`) |
-| `@printhub/smart-tools/studio` | `pdf-lib` | `analyzePdfForOptimization`, `optimizePdfBytes`, `validatePdfSignatures`, `buildIdCopyPdf`, `buildPhotoCollagePdf`, `inspectPdfPages`, `mergePdfBytes`, `rebuildPdfFromPlan`, `extractPdfRange`, `splitPdfByRanges`, `imagesToPdf`, `print-layout` helpers |
+| `@printhub/smart-tools/studio` | `pdf-lib` | `analyzePdfForOptimization`, `optimizePdfBytes`, `buildIdCopyPdf`, `buildPhotoCollagePdf`, `inspectPdfPages`, `mergePdfBytes`, `rebuildPdfFromPlan`, `extractPdfRange`, `splitPdfByRanges`, `imagesToPdf`, `print-layout` helpers |
 
 > `lucide-react` and `pdfjs-dist` are **devDependencies** used only by the standalone `demo/` web app. Library consumers do not inherit them.
 
@@ -70,11 +66,10 @@ The standalone web app in [`demo/`](./demo) provides six dedicated tools behind 
 ```mermaid
 flowchart LR
     UI["DocPrep Studio UI (demo/src)"] --> Core["@printhub/smart-tools\n(Validation, EXIF 1-8, Engine)"]
-    UI --> Studio["@printhub/smart-tools/studio\n(Optimizer, Signatures, ID Copy, Collage, Utilities)"]
+    UI --> Studio["@printhub/smart-tools/studio\n(Optimizer, ID Copy, Collage, Utilities)"]
     Core -->|"Explicit user click only"| Worker["Web Worker\n(geometry.worker.js + patched opencv.js)"]
     Core --> Pdf["@printhub/smart-tools/pdf\n(lazy pdf-lib)"]
     Studio --> PdfLib["pdf-lib (local bytes)"]
-    Studio --> WebCrypto["Web Crypto API (read-only verify)"]
     UI --> PdfJs["pdfjs-dist\n(self-hosted pdf.worker.mjs)"]
 ```
 
@@ -220,7 +215,7 @@ img-src 'self' blob: data:;
 
 | Command | Scope |
 | --- | --- |
-| `npm test` | Vitest unit tests (`9/9` files, **`91/91` tests PASS** including RSA-2048/SHA-256 CMS signature verification) |
+| `npm test` | Vitest unit tests (`9/9` files, **`86/86` tests PASS**) |
 | `npm run verify:browser` | M1 lazy OpenCV worker, real CV ops, strict CSP, clean termination |
 | `npm run verify:m2` | All 8 EXIF orientations (LE + BE), transparency flattening, scaling, byte preservation |
 | `npm run verify:m3` | 16 synthetic boundary fixtures + 8 manual EXIF fallback cases |
@@ -228,7 +223,7 @@ img-src 'self' blob: data:;
 | `npm run verify:m4.1` | 8 internal-box cropping safety regression fixtures |
 | `npm run verify:m5` | PDF layout, compression, memory lifecycle, independent `pdfjs-dist` rendering |
 | `npm run verify:id` | Synthetic zero-PII sideways laminated ID + QR regression (3 resolutions) |
-| `node scripts/verify-studio-browser.mjs` | End-to-end strict-CSP browser test of **all 6 DocPrep Studio tools** at `320`, `360`, `390`, `1280` px + screenshots & sample PDFs |
+| `node scripts/verify-studio-browser.mjs` | End-to-end strict-CSP browser test of **all 5 DocPrep Studio tools**, quick-switcher nav, shortcuts, responsive `320`–`1280` px + screenshots & sample PDFs |
 | `npm run benchmark:real` | Private local real-world benchmark harness (gitignored `.tmp/real-benchmark/`) |
 
 ---
@@ -258,7 +253,6 @@ img-src 'self' blob: data:;
 ---
 
 ## Current Limitations
-- **Signature Validator** runs strictly offline: no built-in root CA trust store and no live CRL/OCSP revocation check. Unsupported algorithms (e.g., some ECDSA/CMS variants) report `unable_to_verify`.
 - **PDF Optimizer** skips `FlateDecode`/JPX/`SMask` streams conservatively to avoid quality or alpha-mask loss; already-optimal vector-only PDFs may show minimal reduction.
 - **Smart Scanner** semantic sideways orientation uses layout cues without OCR and emits `ORIENTATION_UNVERIFIED` when polarity cannot be proven.
 - **ID Copy Maker** does not infer physical CR80 mm dimensions from photo pixel ratios.

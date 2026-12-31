@@ -17,7 +17,6 @@ import {
   resolvePageDimensions,
   splitPdfByRanges,
   STUDIO_PAPER_SIZES_PT,
-  validatePdfSignatures,
 } from '../../src/studio/index.js';
 
 // Minimal valid 1x1 white PNG
@@ -372,54 +371,5 @@ describe('Studio PDF Optimizer', () => {
     expect(derivative.wasSigned).toBe(true);
     expect(derivative.isDerivativeCopy).toBe(true);
     expect(derivative.warnings.some((w) => /derivative copy/i.test(w))).toBe(true);
-  });
-});
-
-describe('Studio Signature Validator', () => {
-  it('reports no_signatures for ordinary unsigned PDFs', async () => {
-    const pdf = await createSamplePdf(1);
-    const report = await validatePdfSignatures(pdf, 'unsigned.pdf');
-    expect(report.overallStatus).toBe('no_signatures');
-    expect(report.signatureCount).toBe(0);
-  });
-
-  it('reports unable_to_verify honestly for malformed ByteRange/Contents payloads', async () => {
-    const malformed = new TextEncoder().encode(
-      '%PDF-1.4\n1 0 obj << /ByteRange [0 10 20 5] /Contents <DEADBEEF> >> endobj\n%%EOF',
-    );
-    const report = await validatePdfSignatures(malformed, 'malformed.pdf');
-    expect(report.signatureCount).toBe(1);
-    expect(report.overallStatus).toBe('unable_to_verify');
-    expect(report.signatures[0]!.trustEstablished).toBe(false);
-  });
-
-  it('verifies genuine RSA-SHA256 CMS signature as valid_untrusted (never faking trusted)', async () => {
-    const signedPdf = await createSyntheticSignedPdf();
-    const report = await validatePdfSignatures(signedPdf, 'signed.pdf');
-    expect(report.signatureCount).toBe(1);
-    expect(report.signatures[0]!.cryptographicallyValid).toBe(true);
-    expect(report.signatures[0]!.trustEstablished).toBe(false);
-    expect(report.signatures[0]!.signerName).toBe('Synthetic Signer');
-    expect(report.signatures[0]!.digestAlgorithm).toBe('SHA-256');
-    expect(report.overallStatus).toBe('valid_untrusted');
-  });
-
-  it('detects trailing modification after signing as modified', async () => {
-    const signedPdf = await createSyntheticSignedPdf();
-    const appended = derConcat(signedPdf, new TextEncoder().encode('% tampered trailing comment\n'));
-    const report = await validatePdfSignatures(appended, 'modified.pdf');
-    expect(report.overallStatus).toBe('modified');
-    expect(report.signatures[0]!.coversWholeDocument).toBe(false);
-  });
-
-  it('detects in-place tampering inside the signed ByteRange as modified or invalid', async () => {
-    const signedPdf = await createSyntheticSignedPdf();
-    const tampered = signedPdf.slice();
-    const idx = new TextDecoder('latin1').decode(tampered).indexOf('Unit test');
-    expect(idx).toBeGreaterThan(0);
-    tampered[idx] = 'X'.charCodeAt(0);
-    const report = await validatePdfSignatures(tampered, 'tampered.pdf');
-    expect(['modified', 'invalid']).toContain(report.overallStatus);
-    expect(report.signatures[0]!.trustEstablished).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: docprep-studio-smart-tools
-description: Guide for working in, testing, deploying, and integrating DocPrep Studio / @printhub/smart-tools — a standalone, local-only document scanner, PDF optimizer, read-only signature validator, ID copy maker, photo collage sheet maker, and PDF utilities toolkit.
+description: Guide for working in, testing, deploying, and integrating DocPrep Studio / @printhub/smart-tools — a standalone, local-only document scanner, PDF optimizer, ID copy maker, photo collage sheet maker, and PDF utilities toolkit.
 ---
 
 # SKILL: DocPrep Studio (`@printhub/smart-tools`)
@@ -25,16 +25,15 @@ Use this skill whenever extending, debugging, verifying, deploying, or integrati
   - `src/studio/index.ts` → `@printhub/smart-tools/studio` (headless Studio modules):
     - `print-layout.ts` — paper sizes, `fitRectCentered`, `getCollageGrid`, `computeCoverCrop`, `drawCutGuides`, `parsePageRangeList`
     - `pdf-optimizer.ts` — `analyzePdfForOptimization`, `optimizePdfBytes` (in-place JPEG XObject recompression, signed PDF derivative guard)
-    - `pdf-signatures.ts` — `validatePdfSignatures` (read-only `ByteRange` + ASN.1 DER/CMS + Web Crypto `RSASSA-PKCS1-v1_5`)
     - `id-copy.ts` — `buildIdCopyPdf` (`side-by-side` / `vertical` / `front-only` / `back-only`, `1–4` copies)
     - `photo-collage.ts` — `buildPhotoCollagePdf` (`2, 4, 6, 8, 9, 12` presets, `fit`/`crop`, multi-page)
     - `pdf-utilities.ts` — `inspectPdfPages`, `mergePdfBytes`, `rebuildPdfFromPlan`, `extractPdfRange`, `splitPdfByRanges`, `imagesToPdf`
   - `src/worker/` — classic IIFE Web Worker (`geometry.worker.ts`, `geometry-detect.ts`, `orientation.ts`, `dewarp.ts`, `enhance.ts`, `mat-guard.ts`)
-- **`demo/`** — Standalone 6-tool **DocPrep Studio** React/Vite web app (`demo/src/App.tsx`, `demo/src/studio.css`, `demo/src/components/*`, `demo/src/tools/*`).
+- **`demo/`** — Standalone 5-tool **DocPrep Studio** React/Vite web app (`demo/src/App.tsx`, `demo/src/studio.css`, `demo/src/components/*`, `demo/src/tools/*`) with warm-paper/deep-teal bento UI, quick-switcher pill nav, and keyboard shortcuts (`1`–`5`, `Esc`).
 - **`scripts/`** — Build & verification scripts:
   - `copy-opencv-assets.mjs` — copies & applies 5 exact-match Apache-2.0 CSP patches to `@techstark/opencv-js@4.12.0-release.1`
   - `verify-browser.mjs`, `verify-m2-browser.mjs`, `verify-m3-browser.mjs`, `verify-m4-browser.mjs`, `verify-m4-1-safety.mjs`, `verify-m5-browser.mjs`, `verify-m6-browser.mjs`, `verify-id-regression.mjs`, `verify-studio-browser.mjs`, `run-real-benchmark.mjs`
-- **`tests/unit/`** — Vitest unit tests (`91/91` tests across 9 files).
+- **`tests/unit/`** — Vitest unit tests (`86/86` tests across 9 files).
 - **`vercel.json`** — Isolated static SPA deployment config (`npm run demo:build` → `demo/dist`) with strict CSP headers.
 
 ## 3. Dependency Policy
@@ -50,7 +49,7 @@ npm run demo:build                 # build + vite build demo/ -> demo/dist/
 npm run demo:dev                   # dev server on http://127.0.0.1:5179/
 npm run demo:preview               # strict-CSP preview on http://127.0.0.1:4173/
 npm test                           # vitest run (all unit tests)
-node scripts/verify-studio-browser.mjs   # all 6 tools under strict CSP, 320-1280px
+node scripts/verify-studio-browser.mjs   # all 5 tools under strict CSP, 320-1280px
 npm run verify:browser             # M1 OpenCV worker spike
 npm run verify:m2                  # EXIF 1-8 pixel orientation
 npm run verify:m3                  # Boundary detection & fallback safety

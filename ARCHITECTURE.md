@@ -59,14 +59,13 @@ flowchart LR
 ## Standalone Studio Extension (`@printhub/smart-tools/studio` & `demo/`)
 | Path | Responsibility |
 |---|---|
-| `src/studio/types.ts` | Shared types for PDF Optimizer, Signature Validator, ID Copy, Collage, PDF Utilities, and Print Layout |
+| `src/studio/types.ts` | Shared types for PDF Optimizer, ID Copy, Collage, PDF Utilities, and Print Layout |
 | `src/studio/print-layout.ts` | Paper sizes (`A4`/`A3`/`Letter`/`Legal`/`Custom`), `fitRectCentered`, `getCollageGrid`, `computeCoverCrop`, `drawCutGuides`, `parsePageRangeList` |
 | `src/studio/pdf-optimizer.ts` | Local PDF analysis, in-place `/DCTDecode` JPEG recompression, object stream compaction, signed PDF derivative protection |
-| `src/studio/pdf-signatures.ts` | Read-only `ByteRange` + ASN.1 DER/CMS + Web Crypto `RSASSA-PKCS1-v1_5` signature verification (5 honest statuses) |
 | `src/studio/id-copy.ts` | Multi-copy front/back ID sheet PDF builder with borders and cut guides |
 | `src/studio/photo-collage.ts` | Multi-page photo sheet builder (`2, 4, 6, 8, 9, 12`), `fit`/`crop` modes |
 | `src/studio/pdf-utilities.ts` | `inspectPdfPages`, `mergePdfBytes`, `rebuildPdfFromPlan`, `extractPdfRange`, `splitPdfByRanges`, `imagesToPdf` |
-| `demo/src/App.tsx` | 6-tool `DocPrep Studio` dashboard, hash routing, breadcrumb nav, light/dark toggle |
+| `demo/src/App.tsx` | 5-tool `DocPrep Studio` bento workspace, quick-switcher pill nav, keyboard shortcuts (`1`–`5`, `Esc`), light/dark toggle |
 | `demo/src/components/*` | `StageProgress`, `PdfPreviewPane` (lazy `pdfjs-dist` + self-hosted `/smart-tools/pdf.worker.mjs`), `ComparisonWipe` |
-| `demo/src/tools/*` | `SmartScannerTool`, `PdfOptimizerTool`, `SignatureValidatorTool`, `IdCopyTool`, `PhotoCollageTool`, `PdfUtilitiesTool` |
+| `demo/src/tools/*` | `SmartScannerTool`, `PdfOptimizerTool`, `IdCopyTool`, `PhotoCollageTool`, `PdfUtilitiesTool` |
 | `vercel.json` | Strict production CSP, SPA rewrite, `.wasm`/`.mjs` MIME & caching headers |
